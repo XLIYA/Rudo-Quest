@@ -7,8 +7,6 @@ import type { ReactNode } from "react";
 import { Providers } from "@/components/shared/providers";
 import "./globals.css";
 
-export const preferredRegion = "syd1";
-
 const jetBrainsMono = JetBrains_Mono({
   subsets: ["latin"],
   variable: "--font-jetbrains-mono",
