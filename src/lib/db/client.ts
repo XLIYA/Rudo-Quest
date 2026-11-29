@@ -8,7 +8,7 @@ let db: NodePgDatabase<typeof schema> | null = null;
 
 export type DbExecutor = Pick<
   NodePgDatabase<typeof schema>,
-  "select" | "insert" | "update" | "delete"
+  "select" | "insert" | "update" | "delete" | "execute"
 >;
 
 /**
