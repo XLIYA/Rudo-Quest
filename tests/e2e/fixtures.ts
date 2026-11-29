@@ -11,7 +11,34 @@ type BrowserErrorAudit = {
  * Side effects: Registers `pageerror` and `console` listeners on the page.
  * Failure behavior: `assertClean` records a soft test failure when any error was captured.
  */
-export function monitorBrowserErrors(page: Page): BrowserErrorAudit {
+export async function monitorBrowserErrors(page: Page): Promise<BrowserErrorAudit> {
+  // Compiling another route in next dev can reload this document mid-mutation.
+  // Keep the test document stable while exercising the application network normally.
+  await page.routeWebSocket(
+    (url) =>
+      ["localhost", "127.0.0.1"].includes(url.hostname) && url.pathname === "/_next/hmr",
+    (socket) => {
+      const connection = socket.connectToServer();
+      connection.onMessage((message) => {
+        if (typeof message === "string") {
+          const event = JSON.parse(message) as {
+            type?: string;
+            errors?: unknown[];
+            warnings?: unknown[];
+          };
+          if (event.type === "built" && !event.errors?.length && !event.warnings?.length)
+            return;
+          if (
+            ["reloadPage", "serverComponentChanges", "addedPage", "removedPage"].includes(
+              event.type ?? "",
+            )
+          )
+            return;
+        }
+        socket.send(message);
+      });
+    },
+  );
   const errors: string[] = [];
 
   page.on("pageerror", (error) => {
@@ -45,7 +72,7 @@ export function monitorBrowserErrors(page: Page): BrowserErrorAudit {
 export const test = base.extend<{ browserErrorAudit: void }>({
   browserErrorAudit: [
     async ({ page }, use) => {
-      const audit = monitorBrowserErrors(page);
+      const audit = await monitorBrowserErrors(page);
       await use();
       audit.assertClean();
     },
