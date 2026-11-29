@@ -6,6 +6,10 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   typedRoutes: true,
   allowedDevOrigins: ["127.0.0.1", "localhost"],
+  // Keep the routes warmed by Playwright available for the full browser suite.
+  ...(process.env.RUDO_E2E === "1"
+    ? { onDemandEntries: { maxInactiveAge: 15 * 60 * 1000, pagesBufferLength: 100 } }
+    : {}),
   experimental: {
     // Keep the large authenticated E2E surface within the dev server's memory
     // envelope while retaining full typechecking and source maps.
@@ -35,7 +39,7 @@ const nextConfig: NextConfig = {
           {
             key: "Permissions-Policy",
             value:
-              "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()",
+              "camera=(), microphone=(self), geolocation=(), payment=(), usb=(), browsing-topics=()",
           },
         ],
       },
