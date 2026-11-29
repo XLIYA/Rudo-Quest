@@ -10,7 +10,13 @@ export type TaskPriority = (typeof taskPriorities)[number];
 export const taskAttachmentKinds = ["FILE", "LINK"] as const;
 export type TaskAttachmentKind = (typeof taskAttachmentKinds)[number];
 
-export const projectRoles = ["OWNER", "ADMIN", "MEMBER", "VIEWER"] as const;
+export const projectRoles = [
+  "OWNER",
+  "SENIOR_MANAGER",
+  "ADMIN",
+  "MEMBER",
+  "VIEWER",
+] as const;
 export type ProjectRole = (typeof projectRoles)[number];
 
 export const invitationStatuses = [
@@ -31,6 +37,11 @@ export const activityEventTypes = [
   "MEMBER_REMOVED",
   "TASK_CREATED",
   "TASK_UPDATED",
+  "TASK_REORDERED",
+  "TASK_REVIEWED",
+  "REWARD_EARNED",
+  "ATTACHMENT_ADDED",
+  "ATTACHMENT_REMOVED",
   "TASK_ASSIGNED",
   "TASK_STARTED",
   "TASK_COMPLETED",
@@ -161,6 +172,10 @@ export type ProjectSummary = {
   colorKey: ProjectColorKey;
   timeZone: string;
   role: ProjectRole;
+  completedCount?: number;
+  overdueCount?: number;
+  reviewCount?: number;
+  inProgressCount?: number;
   openTaskCount: number;
   completedThisWeek: number;
   weeklyCompletionPercent: number;
@@ -186,6 +201,8 @@ export type TaskDto = {
   subtaskTotal: number;
   subtaskCompleted: number;
   subtaskProgressPercent: number;
+  deadlineAt?: string | null;
+  position?: number;
   status: TaskStatus;
   previousStatus: Exclude<TaskStatus, "DONE"> | null;
   scheduledDate: string;
@@ -200,6 +217,7 @@ export type TaskDto = {
     canEditDetails: boolean;
     canCreateSubtasks: boolean;
     canTransition: boolean;
+    canApprove?: boolean;
     canArchive: boolean;
     canAssign: boolean;
   };
@@ -226,6 +244,7 @@ export type TaskAttachmentDto = {
 };
 
 export type ActivityEventDto = {
+  metadata?: Record<string, unknown>;
   id: string;
   actor: ProfileSummary | null;
   projectId: string | null;
@@ -281,6 +300,7 @@ export type NotificationPageDto = {
 };
 
 export type TaskActivityDto = {
+  metadata?: Record<string, unknown>;
   id: string;
   actor: ProfileSummary | null;
   eventType: ActivityEventType;
@@ -298,6 +318,9 @@ export type GitHubRepository = {
 };
 
 export type TaskRewardDto = {
+  earnedCount?: number;
+  perTask?: boolean;
+  allocations?: Record<string, number> | null;
   id: string;
   projectId: string;
   title: string;
