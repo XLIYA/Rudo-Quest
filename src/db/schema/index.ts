@@ -1,3 +1,4 @@
+import { taskAttachmentMimeTypes } from "../../lib/task-attachment-types";
 import {
   bigint,
   boolean,
@@ -85,6 +86,7 @@ export const projects = pgTable(
   "projects",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    budgetToman: bigint("budget_toman", { mode: "number" }),
     ownerId: uuid("owner_id")
       .notNull()
       .references(() => profiles.id),
@@ -98,6 +100,10 @@ export const projects = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
+    check(
+      "projects_budget_toman_check",
+      sql`${table.budgetToman} between 0 and 9007199254740991`,
+    ),
     index("projects_owner_idx").on(table.ownerId),
     check("projects_title_length", sql`length(${table.title}) between 2 and 60`),
     check(
@@ -137,7 +143,7 @@ export const projectMemberships = pgTable(
       .where(sql`${table.role} = 'OWNER'`),
     check(
       "project_memberships_role",
-      sql`${table.role} in ('OWNER','ADMIN','MEMBER','VIEWER')`,
+      sql`${table.role} in ('OWNER','SENIOR_MANAGER','ADMIN','MEMBER','VIEWER')`,
     ),
   ],
 );
@@ -175,7 +181,10 @@ export const projectInvitations = pgTable(
     uniqueIndex("project_invitations_one_pending_uidx")
       .on(table.projectId, table.invitedUserId)
       .where(sql`${table.status} = 'PENDING'`),
-    check("project_invitations_role", sql`${table.role} in ('ADMIN','MEMBER','VIEWER')`),
+    check(
+      "project_invitations_role",
+      sql`${table.role} in ('SENIOR_MANAGER','ADMIN','MEMBER','VIEWER')`,
+    ),
     check(
       "project_invitations_status",
       sql`${table.status} in ('PENDING','ACCEPTED','DECLINED','REVOKED','EXPIRED')`,
@@ -204,6 +213,8 @@ export const tasks = pgTable(
     }),
     status: text("status").notNull(),
     previousStatus: text("previous_status"),
+    deadlineAt: timestamp("deadline_at", { withTimezone: true }),
+    position: bigint("position", { mode: "number" }).notNull().default(0),
     scheduledDate: date("scheduled_date").notNull(),
     scheduledTime: time("scheduled_time"),
     scheduledTimeZone: text("scheduled_time_zone").notNull(),
@@ -214,6 +225,13 @@ export const tasks = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
+    index("tasks_project_position_idx").on(
+      table.projectId,
+      table.status,
+      table.position,
+      table.createdAt,
+      table.id,
+    ),
     index("tasks_project_assignee_idx").on(table.projectId, table.assigneeId),
     index("tasks_assignee_date_status_idx").on(
       table.assigneeId,
@@ -377,6 +395,13 @@ export const taskAttachmentUploads = pgTable(
     check(
       "task_attachment_uploads_file_name_length",
       sql`length(${table.fileName}) between 1 and 255`,
+    ),
+    check(
+      "task_attachment_uploads_mime",
+      sql`${table.mimeType} in (${sql.join(
+        taskAttachmentMimeTypes.map((t) => sql.raw(`'${t}'`)),
+        sql`, `,
+      )})`,
     ),
     check("task_attachment_uploads_size", sql`${table.sizeBytes} between 1 and 10485760`),
   ],
@@ -555,6 +580,8 @@ export const taskRewards = pgTable(
       .notNull()
       .references(() => profiles.id),
     title: text("title").notNull(),
+    allocations: jsonb("allocations").$type<Record<string, number>>(),
+    perTask: boolean("per_task").notNull().default(false),
     amountToman: bigint("amount_toman", { mode: "number" }).notNull(),
     deadline: timestamp("deadline", { withTimezone: true }).notNull(),
     taskIds: uuid("task_ids").array().notNull(),
@@ -574,6 +601,52 @@ export const taskRewards = pgTable(
       "task_rewards_status",
       sql`${table.status} in ('ACTIVE','APPROVED','CANCELLED')`,
     ),
-    check("task_rewards_count", sql`cardinality(${table.taskIds}) between 2 and 100`),
+    check("task_rewards_count", sql`cardinality(${table.taskIds}) between 1 and 100`),
   ],
 );
+
+export const taskRewardEntries = pgTable(
+  "task_reward_entries",
+  {
+    taskId: uuid("task_id")
+      .primaryKey()
+      .references(() => tasks.id),
+    rewardId: uuid("reward_id")
+      .notNull()
+      .references(() => taskRewards.id),
+    amountToman: bigint("amount_toman", { mode: "number" }).notNull(),
+    beneficiaryId: uuid("beneficiary_id").references(() => profiles.id),
+    approvedBy: uuid("approved_by")
+      .notNull()
+      .references(() => profiles.id),
+    earnedAt: timestamp("earned_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("task_reward_entries_reward_idx").on(table.rewardId),
+    check("task_reward_entries_amount_toman_check", sql`${table.amountToman} > 0`),
+  ],
+).enableRLS();
+
+export const taskRewardAdjustments = pgTable(
+  "task_reward_adjustments",
+  {
+    id: uuid("id").primaryKey(),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => taskRewardEntries.taskId),
+    actorId: uuid("actor_id")
+      .notNull()
+      .references(() => profiles.id),
+    deltaToman: bigint("delta_toman", { mode: "number" }).notNull(),
+    reason: text("reason").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("task_reward_adjustments_task_idx").on(t.taskId),
+    check("task_reward_adjustments_delta_toman_check", sql`${t.deltaToman}<>0`),
+    check(
+      "task_reward_adjustments_reason_check",
+      sql`length(${t.reason}) between 1 and 500`,
+    ),
+  ],
+).enableRLS();
