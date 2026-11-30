@@ -1,8 +1,10 @@
+import { isProjectManager } from "@/lib/project-roles";
 import type { ProjectRole, TaskStatus } from "@/types/domain";
 import { AppError } from "@/lib/api/errors";
 
 const roleRank: Record<ProjectRole, number> = {
-  OWNER: 4,
+  OWNER: 5,
+  SENIOR_MANAGER: 4,
   ADMIN: 3,
   MEMBER: 2,
   VIEWER: 1,
@@ -49,7 +51,7 @@ export function assertCanMutateTask(
   assigneeId: string | null,
   editAny: boolean,
 ): void {
-  if (role === "OWNER" || role === "ADMIN") return;
+  if (isProjectManager(role)) return;
   if (role === "MEMBER" && !editAny && assigneeId === userId) return;
   throw new AppError("FORBIDDEN", 403, "You do not have permission to mutate this task.");
 }
