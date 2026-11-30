@@ -1,3 +1,4 @@
+import { isProjectManager, canManageRole } from "@/lib/project-roles";
 import { AppError } from "@/lib/api/errors";
 import { runDbTransaction } from "@/lib/db/client";
 import type { InvitationStatus, ProjectRole } from "@/types/domain";
@@ -183,11 +184,11 @@ export async function inviteProjectMember(
 ) {
   await expirePendingInvitations();
   const { ownerId } = await requireActiveProjectRole(projectId, userId, "ADMIN");
-  if (payload.role === "ADMIN" && userId !== ownerId) {
+  if (isProjectManager(payload.role) && userId !== ownerId) {
     throw new AppError(
       "FORBIDDEN",
       403,
-      "Only the owner can invite a new administrator.",
+      "Only the owner can invite an administrator or senior manager.",
     );
   }
   const result = await runDbTransaction(async (tx) => {
@@ -304,14 +305,22 @@ export async function changeMemberRole(
 ) {
   const { role: actorRole } = await requireActiveProjectRole(projectId, userId, "ADMIN");
   const targetRole = await findProjectRole(projectId, targetUserId);
-  if (actorRole === "ADMIN" && (role === "ADMIN" || targetRole === "ADMIN")) {
+  if (
+    !canManageRole(actorRole, role) ||
+    (targetRole && !canManageRole(actorRole, targetRole))
+  ) {
     throw new AppError(
       "FORBIDDEN",
       403,
-      "Only the owner can change an administrator's role.",
+      "Only the owner can change an administrator or senior manager role.",
     );
   }
-  const updated = await updateMemberRole({ projectId, userId: targetUserId, role });
+  const updated = await updateMemberRole({
+    projectId,
+    userId: targetUserId,
+    role,
+    previousRole: targetRole,
+  });
   if (!updated) throw new AppError("NOT_FOUND", 404, "Member not found.");
   return updated;
 }
@@ -327,8 +336,12 @@ export async function removeProjectMember(
   projectId: string,
   targetUserId: string,
 ) {
-  await requireActiveProjectRole(projectId, userId, "ADMIN");
+  const { role: actorRole } = await requireActiveProjectRole(projectId, userId, "ADMIN");
+  const targetRole = await findProjectRole(projectId, targetUserId);
+  if (targetRole && !canManageRole(actorRole, targetRole))
+    throw new AppError("FORBIDDEN", 403, "Only the owner can remove managers.");
   const removed = await removeMember({
+    previousRole: targetRole,
     projectId,
     userId: targetUserId,
     actorId: userId,
