@@ -340,6 +340,10 @@ export async function listProjectSummaries(input: {
     getDb()
       .select({
         projectId: tasks.projectId,
+        completedCount: sql<number>`count(*) filter (where ${tasks.status} = 'DONE')`,
+        overdueCount: sql<number>`count(*) filter (where ${tasks.status} <> 'DONE' and ${tasks.deadlineAt} < now())`,
+        reviewCount: sql<number>`count(*) filter (where ${tasks.status} = 'PENDING_REVIEW')`,
+        inProgressCount: sql<number>`count(*) filter (where ${tasks.status} = 'IN_PROGRESS')`,
         openTaskCount: sql<number>`count(*) filter (where ${tasks.status} <> 'DONE')`,
         completedScheduledWeek: sql<number>`count(*) filter (
           where ${tasks.status} = 'DONE'
@@ -390,6 +394,10 @@ export async function listProjectSummaries(input: {
       colorKey: project.colorKey as ProjectColorKey,
       timeZone: project.timeZone,
       role: project.role as ProjectRole,
+      completedCount: Number(aggregate?.completedCount ?? 0),
+      overdueCount: Number(aggregate?.overdueCount ?? 0),
+      reviewCount: Number(aggregate?.reviewCount ?? 0),
+      inProgressCount: Number(aggregate?.inProgressCount ?? 0),
       openTaskCount: Number(aggregate?.openTaskCount ?? 0),
       completedThisWeek: Number(aggregate?.completedThisWeek ?? 0),
       weeklyCompletionPercent: weekTotal
@@ -765,6 +773,7 @@ export async function transferProjectOwnership(input: {
  * Side effects: Writes membership role.
  */
 export async function updateMemberRole(input: {
+  previousRole: ProjectRole | null;
   projectId: string;
   userId: string;
   role: Exclude<ProjectRole, "OWNER">;
@@ -777,6 +786,7 @@ export async function updateMemberRole(input: {
         eq(projectMemberships.projectId, input.projectId),
         eq(projectMemberships.userId, input.userId),
         ne(projectMemberships.role, "OWNER"),
+        eq(projectMemberships.role, input.previousRole ?? ""),
       ),
     )
     .returning();
@@ -790,6 +800,7 @@ export async function updateMemberRole(input: {
  * Side effects: Deletes membership row.
  */
 export async function removeMember(input: {
+  previousRole: ProjectRole | null;
   projectId: string;
   userId: string;
   actorId: string;
@@ -803,9 +814,11 @@ export async function removeMember(input: {
           eq(projectMemberships.projectId, input.projectId),
           eq(projectMemberships.userId, input.userId),
           ne(projectMemberships.role, "OWNER"),
+          eq(projectMemberships.role, input.previousRole ?? ""),
         ),
       )
-      .limit(1);
+      .limit(1)
+      .for("update");
     if (!member) return null;
     await tx
       .update(tasks)
@@ -819,7 +832,12 @@ export async function removeMember(input: {
       );
     const [deleted] = await tx
       .delete(projectMemberships)
-      .where(eq(projectMemberships.id, member.id))
+      .where(
+        and(
+          eq(projectMemberships.id, member.id),
+          eq(projectMemberships.role, input.previousRole ?? ""),
+        ),
+      )
       .returning();
     if (!deleted) return null;
     await tx.insert(activityEvents).values({
