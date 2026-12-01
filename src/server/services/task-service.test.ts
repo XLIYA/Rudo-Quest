@@ -340,7 +340,14 @@ describe("moveTask Kanban transitions", () => {
       transaction.executor,
     );
     expect(activityRepository.createActivityEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ eventType: "TASK_REOPENED", taskId: current.id }),
+      expect.objectContaining({
+        eventType: "TASK_UPDATED",
+        taskId: current.id,
+        metadata: expect.objectContaining({
+          fromStatus: "IN_PROGRESS",
+          toStatus: "TODO",
+        }),
+      }),
       transaction.executor,
     );
   });
