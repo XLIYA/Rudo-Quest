@@ -1,3 +1,4 @@
+import { hasExecutiveAccess, isProjectManager } from "@/lib/project-roles";
 import {
   and,
   asc,
@@ -31,6 +32,7 @@ import type {
   TaskStatus,
   TaskType,
 } from "@/types/domain";
+import { AppError } from "@/lib/api/errors";
 import { getDateInTimeZone } from "@/lib/utils/dates";
 
 /**
@@ -58,6 +60,8 @@ export type TaskDtoRow = {
   difficulty: number;
   rewardId: string | null;
   parentTaskId: string | null;
+  deadlineAt?: Date | null;
+  position?: number;
   subtaskTotal: number;
   subtaskCompleted: number;
   status: string;
@@ -82,24 +86,19 @@ export function toTaskDto(
   viewerUserId?: string,
 ): TaskDto {
   const canEditDetails = row.projectId
-    ? row.viewerRole === "OWNER" ||
-      row.viewerRole === "ADMIN" ||
+    ? isProjectManager(row.viewerRole) ||
       (row.viewerRole === "MEMBER" && row.assigneeId === viewerUserId)
     : row.createdById === viewerUserId;
   const canTransition = row.projectId
     ? canEditDetails || (row.viewerRole === "MEMBER" && row.assigneeId === viewerUserId)
     : row.createdById === viewerUserId;
   const canCreateSubtasks = row.projectId
-    ? row.viewerRole === "OWNER" ||
-      row.viewerRole === "ADMIN" ||
-      row.viewerRole === "MEMBER"
+    ? isProjectManager(row.viewerRole) || row.viewerRole === "MEMBER"
     : row.createdById === viewerUserId;
   // The server allows assignment-only updates for project MEMBERs, so the
   // DTO must expose that capability or the UI disables the assignee picker.
   const canAssign = row.projectId
-    ? row.viewerRole === "OWNER" ||
-      row.viewerRole === "ADMIN" ||
-      row.viewerRole === "MEMBER"
+    ? isProjectManager(row.viewerRole) || row.viewerRole === "MEMBER"
     : row.createdById === viewerUserId;
   return {
     id: row.id,
@@ -133,6 +132,8 @@ export function toTaskDto(
       : 0,
     status: row.status as TaskStatus,
     previousStatus: row.previousStatus as Exclude<TaskStatus, "DONE"> | null,
+    deadlineAt: row.deadlineAt?.toISOString() ?? null,
+    position: row.position ?? 0,
     scheduledDate: row.scheduledDate,
     scheduledTime: row.scheduledTime,
     scheduledTimeZone: row.scheduledTimeZone,
@@ -142,11 +143,14 @@ export function toTaskDto(
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     permissions: {
-      canEditDetails,
-      canCreateSubtasks,
-      canTransition,
+      canEditDetails: canEditDetails && row.status !== "DONE",
+      canCreateSubtasks: canCreateSubtasks && row.status !== "DONE",
+      canApprove: !row.projectId || isProjectManager(row.viewerRole),
+      canTransition:
+        canTransition &&
+        (!row.projectId || row.status !== "DONE" || hasExecutiveAccess(row.viewerRole)),
       canArchive: canTransition,
-      canAssign,
+      canAssign: canAssign && row.status !== "DONE",
     },
     project: row.projectId
       ? {
@@ -171,6 +175,7 @@ export async function listWeekTasks(input: {
   to: string;
   projectId?: string;
   personalOnly?: boolean;
+  overdueOnly?: boolean;
   incompleteOnly?: boolean;
   includeOpenOutsideWeek?: boolean;
   includeDoneOutsideWeek?: boolean;
@@ -207,6 +212,8 @@ export async function listWeekTasks(input: {
       ),
       status: tasks.status,
       previousStatus: tasks.previousStatus,
+      position: tasks.position,
+      deadlineAt: tasks.deadlineAt,
       scheduledDate: tasks.scheduledDate,
       scheduledTime: tasks.scheduledTime,
       scheduledTimeZone: tasks.scheduledTimeZone,
@@ -234,14 +241,16 @@ export async function listWeekTasks(input: {
     )
     .where(
       and(
-        or(
-          and(
-            input.from ? gte(tasks.scheduledDate, input.from) : undefined,
-            lte(tasks.scheduledDate, input.to),
-          ),
-          input.includeOpenOutsideWeek ? ne(tasks.status, "DONE") : undefined,
-          input.includeDoneOutsideWeek ? eq(tasks.status, "DONE") : undefined,
-        ),
+        input.overdueOnly
+          ? sql`${tasks.deadlineAt} < now()`
+          : or(
+              and(
+                input.from ? gte(tasks.scheduledDate, input.from) : undefined,
+                lte(tasks.scheduledDate, input.to),
+              ),
+              input.includeOpenOutsideWeek ? ne(tasks.status, "DONE") : undefined,
+              input.includeDoneOutsideWeek ? eq(tasks.status, "DONE") : undefined,
+            ),
         input.incompleteOnly ? ne(tasks.status, "DONE") : undefined,
         input.assignedOnly ? eq(tasks.assigneeId, input.userId) : undefined,
         input.projectId ? eq(tasks.projectId, input.projectId) : undefined,
@@ -255,7 +264,7 @@ export async function listWeekTasks(input: {
           ),
           and(
             isNotNull(tasks.projectId),
-            isNull(projects.archivedAt),
+            input.projectId ? undefined : isNull(projects.archivedAt),
             isNotNull(projectMemberships.userId),
           ),
         ),
@@ -308,6 +317,8 @@ export async function findTaskDto(
       ),
       status: tasks.status,
       previousStatus: tasks.previousStatus,
+      position: tasks.position,
+      deadlineAt: tasks.deadlineAt,
       scheduledDate: tasks.scheduledDate,
       scheduledTime: tasks.scheduledTime,
       scheduledTimeZone: tasks.scheduledTimeZone,
@@ -365,6 +376,7 @@ export async function insertTask(
     difficulty?: number;
     parentTaskId?: string | null;
     scheduledDate: string;
+    deadlineAt?: string | null;
     scheduledTime?: string | null;
     scheduledTimeZone: string;
   },
@@ -384,6 +396,7 @@ export async function insertTask(
       difficulty: input.difficulty ?? 1,
       parentTaskId: input.parentTaskId ?? null,
       status: "TODO",
+      deadlineAt: input.deadlineAt ? new Date(input.deadlineAt) : null,
       scheduledDate: input.scheduledDate,
       scheduledTime: input.scheduledTime ?? null,
       scheduledTimeZone: input.scheduledTimeZone,
@@ -417,6 +430,8 @@ export async function updateTaskRow(
     scheduledDate: string;
     scheduledTime: string | null;
     scheduledTimeZone: string;
+    deadlineAt: string | null;
+    position: number;
     completedAt: Date | null;
     archivedAt: Date | null;
   }>,
@@ -425,7 +440,13 @@ export async function updateTaskRow(
 ): Promise<TaskDto | null> {
   const [updated] = await db
     .update(tasks)
-    .set({ ...values, version: version + 1, updatedAt: new Date() })
+    .set({
+      ...values,
+      deadlineAt:
+        values.deadlineAt == null ? values.deadlineAt : new Date(values.deadlineAt),
+      version: version + 1,
+      updatedAt: new Date(),
+    })
     .where(and(eq(tasks.id, taskId), eq(tasks.version, version)))
     .returning({ id: tasks.id });
   return updated ? findTaskDto(updated.id, viewerUserId, db) : null;
@@ -551,13 +572,20 @@ export async function rollUpStoryStatus(
   db: DbExecutor = getDb(),
 ): Promise<{ story: TaskDto | null; transition: StoryRollupTransition }> {
   const [story] = await db
-    .select({ id: tasks.id, taskType: tasks.taskType, status: tasks.status })
+    .select({
+      id: tasks.id,
+      projectId: tasks.projectId,
+      taskType: tasks.taskType,
+      status: tasks.status,
+    })
     .from(tasks)
     .where(eq(tasks.id, storyId))
     .limit(1)
     .for("update");
   if (!story || story.taskType !== "STORY") return { story: null, transition: null };
 
+  // Project Stories require their own explicit review. Personal checklists roll up automatically.
+  if (story.projectId) return { story: null, transition: null };
   const progress = await getSubtaskProgress(storyId, db);
   const transition = storyRollupTransition(story.status as TaskStatus, progress);
   if (!transition) {
@@ -627,6 +655,8 @@ export async function listSubtasks(
       subtaskCompleted: sql<number>`0`.mapWith(Number),
       status: tasks.status,
       previousStatus: tasks.previousStatus,
+      position: tasks.position,
+      deadlineAt: tasks.deadlineAt,
       scheduledDate: tasks.scheduledDate,
       scheduledTime: tasks.scheduledTime,
       scheduledTimeZone: tasks.scheduledTimeZone,
@@ -665,7 +695,10 @@ export async function listSubtasks(
  * Output: Activity rows for a task.
  * Side effects: Reads activity_events.
  */
-export async function listTaskActivity(taskId: string): Promise<TaskActivityDto[]> {
+export async function listTaskActivity(
+  taskId: string,
+  projectId: string | null,
+): Promise<TaskActivityDto[]> {
   const rows = await getDb()
     .select({
       id: activityEvents.id,
@@ -673,12 +706,20 @@ export async function listTaskActivity(taskId: string): Promise<TaskActivityDto[
       actorHandle: profiles.handle,
       actorDisplayName: profiles.displayName,
       actorAvatarPath: profiles.avatarPath,
+      metadata: activityEvents.metadata,
       eventType: activityEvents.eventType,
       createdAt: activityEvents.createdAt,
     })
     .from(activityEvents)
     .leftJoin(profiles, eq(activityEvents.actorId, profiles.id))
-    .where(eq(activityEvents.taskId, taskId))
+    .where(
+      and(
+        eq(activityEvents.taskId, taskId),
+        projectId
+          ? eq(activityEvents.projectId, projectId)
+          : isNull(activityEvents.projectId),
+      ),
+    )
     .orderBy(desc(activityEvents.createdAt));
   const avatarUrls = await createProfileAssetUrlMap(
     rows.map((row) => row.actorAvatarPath),
@@ -693,8 +734,12 @@ export async function listTaskActivity(taskId: string): Promise<TaskActivityDto[
           avatarUrl: profileAssetUrl(row.actorAvatarPath, avatarUrls),
         }
       : null,
+    metadata: row.metadata as Record<string, unknown>,
     eventType: row.eventType as TaskActivityDto["eventType"],
-    label: humanizeActivity(row.eventType as Parameters<typeof humanizeActivity>[0]),
+    label: humanizeActivity(
+      row.eventType as Parameters<typeof humanizeActivity>[0],
+      row.metadata,
+    ),
     createdAt: row.createdAt.toISOString(),
   }));
 }
@@ -751,7 +796,63 @@ export async function listDashboardTasks(input: {
   userId: string;
   from?: string;
   to: string;
+  overdueOnly?: boolean;
   incompleteOnly?: boolean;
 }) {
   return listWeekTasks(input);
+}
+
+/** Purpose: Reserve a stable insertion position in a project column. Inputs: Authorized moved task, destination and optional following card. Output: Position assigned to the moved card. Side effects: Serializes project reorders and rebalances peer ranks only when necessary. */
+export async function insertBeforeTask(
+  task: TaskDto,
+  status: TaskStatus,
+  beforeId: string | null,
+  tx: DbExecutor,
+) {
+  if (!task.projectId || task.parentTaskId)
+    throw new AppError("BAD_REQUEST", 400, "Choose a project board task.");
+  await tx
+    .select({ id: projects.id })
+    .from(projects)
+    .where(eq(projects.id, task.projectId))
+    .for("update");
+  const peers = await tx
+    .select({ id: tasks.id, position: tasks.position })
+    .from(tasks)
+    .where(
+      and(
+        eq(tasks.projectId, task.projectId),
+        eq(tasks.status, status),
+        isNull(tasks.archivedAt),
+        isNull(tasks.parentTaskId),
+        ne(tasks.id, task.id),
+      ),
+    )
+    .orderBy(asc(tasks.position), asc(tasks.createdAt), asc(tasks.id))
+    .for("update");
+  const index =
+    beforeId === null ? peers.length : peers.findIndex((peer) => peer.id === beforeId);
+  if (index < 0) throw new AppError("CONFLICT", 409, "The destination card moved.");
+  const next = peers[index]?.position,
+    previous = peers[index - 1]?.position;
+  if (next === undefined) return (previous ?? 0) + 1024;
+  if (previous === undefined) return next - 1024;
+  if (next - previous > 1) return previous + Math.floor((next - previous) / 2);
+  await tx.execute(sql`with ranked as (select id, row_number() over(order by position,created_at,id)*1024 as rank from tasks where project_id=${task.projectId} and status=${status} and archived_at is null and parent_task_id is null and id<>${task.id})
+ update tasks t set position=r.rank, version=t.version+1 from ranked r where t.id=r.id and t.position<>r.rank`);
+  return index * 1024 + 512;
+}
+
+/** Purpose: Serialize checklist membership and state against parent approval. Inputs: Story identity and transaction. Output: Locked Story row. Side effects: Locks the parent until commit. */
+export async function lockStory(storyId: string, tx: DbExecutor) {
+  const [story] = await tx
+    .select({
+      status: tasks.status,
+      archivedAt: tasks.archivedAt,
+      projectId: tasks.projectId,
+    })
+    .from(tasks)
+    .where(eq(tasks.id, storyId))
+    .for("update");
+  return story;
 }
