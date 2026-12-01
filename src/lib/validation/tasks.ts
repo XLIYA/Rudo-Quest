@@ -25,6 +25,7 @@ const taskFieldsSchema = z.object({
   title: taskTitleSchema,
   description: taskDescriptionSchema,
   iconKey: projectIconKeySchema.nullable().optional(),
+  deadlineAt: z.iso.datetime({ offset: true }).nullable().optional(),
   scheduledDate: dateSchema,
   scheduledTime: timeSchema.nullable().optional(),
   scheduledTimeZone: timeZoneSchema,
@@ -62,6 +63,8 @@ export const taskActionSchema = z.object({
 
 export const taskMoveSchema = taskActionSchema.extend({
   status: z.enum(taskStatuses),
+  beforeId: uuidSchema.nullable().optional(),
+  reason: z.string().trim().min(1).max(500).optional(),
 });
 
 export const subtaskTypes = ["TASK", "FEATURE", "BUG", "TEST"] as const;
