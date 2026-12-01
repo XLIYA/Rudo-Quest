@@ -1,3 +1,4 @@
+import { hasExecutiveAccess, isProjectManager } from "@/lib/project-roles";
 import { AppError } from "@/lib/api/errors";
 import { runDbTransaction, type DbExecutor } from "@/lib/db/client";
 import { getWeekDates } from "@/lib/utils/dates";
@@ -7,6 +8,10 @@ import {
   assertCanMutateTask,
   toggleCompletionState,
 } from "@/server/policies/project-policy";
+import {
+  earnTaskReward,
+  lockRewardAccess,
+} from "@/server/repositories/task-reward-repository";
 import { createActivityEvent } from "@/server/repositories/activity-repository";
 import {
   findProjectRole,
@@ -14,6 +19,8 @@ import {
   isProjectMember,
 } from "@/server/repositories/project-repository";
 import {
+  lockStory,
+  insertBeforeTask,
   findTaskDto,
   getSubtaskProgress,
   hasAnySubtasks,
@@ -122,7 +129,7 @@ export async function createTask(
   }
   if (payload.parentTaskId) {
     const parent = await getVisibleTask(userId, payload.parentTaskId);
-    if (parent.archivedAt) {
+    if (parent.archivedAt || parent.status === "DONE") {
       throw new AppError("CONFLICT", 409, "Archived Stories cannot receive subtasks.");
     }
     if (parent.taskType !== "STORY" || parent.parentTaskId) {
@@ -140,6 +147,8 @@ export async function createTask(
     }
   }
   const result = await runDbTransaction(async (tx) => {
+    if (payload.projectId && payload.parentTaskId)
+      await assertChecklistOpen(payload.parentTaskId, tx);
     const task = await insertTask({ ...payload, createdBy: userId, assigneeId }, tx);
     await createActivityEvent(
       {
@@ -147,11 +156,37 @@ export async function createTask(
         projectId: task.projectId,
         taskId: task.id,
         eventType: "TASK_CREATED",
-        metadata: { title: task.title },
+        metadata: {
+          entityType: task.parentTaskId ? "checklist item" : "task",
+          before: null,
+          after: {
+            title: task.title,
+            status: task.status,
+            priority: task.priority,
+            deadlineAt: task.deadlineAt,
+            assigneeId: task.assignee?.id ?? null,
+          },
+          title: task.title,
+        },
       },
       tx,
     );
     if (task.parentTaskId) {
+      await createActivityEvent(
+        {
+          actorId: userId,
+          projectId: task.projectId,
+          taskId: task.parentTaskId,
+          eventType: "TASK_UPDATED",
+          metadata: {
+            entityType: "checklist",
+            label: "added " + task.title,
+            after: task.id,
+            before: null,
+          },
+        },
+        tx,
+      );
       await applyStoryRollup(userId, task.parentTaskId, tx);
     }
     const assignmentNotification =
@@ -191,6 +226,8 @@ export async function updateTask(
   },
 ): Promise<TaskDto> {
   const task = await getTask(userId, taskId);
+  if (task.status === "DONE")
+    throw new AppError("CONFLICT", 409, "Completed tasks are read-only.");
   const { version, ...changes } = payload;
   const changedKeys = Object.keys(changes);
   const assignmentOnly =
@@ -245,12 +282,40 @@ export async function updateTask(
     throw new AppError("BAD_REQUEST", 400, "Personal tasks cannot be reassigned.");
   }
   const result = await runDbTransaction(async (tx) => {
+    if (task.projectId && task.parentTaskId)
+      await assertChecklistOpen(task.parentTaskId, tx);
     const updated = await updateTaskRow(taskId, version, changes, userId, tx);
     if (!updated) throw new AppError("CONFLICT", 409, "Task changed on another device.");
     const eventType =
       task.assignee?.id !== updated.assignee?.id ? "TASK_ASSIGNED" : "TASK_UPDATED";
     await createActivityEvent(
-      { actorId: userId, projectId: updated.projectId, taskId, eventType },
+      {
+        actorId: userId,
+        projectId: updated.projectId,
+        taskId,
+        eventType,
+        metadata: {
+          entityType: "task",
+          changes: Object.fromEntries(
+            Object.keys(changes)
+              .map((key) => {
+                const field = key as keyof TaskDto;
+                const before =
+                  task.projectId !== updated.projectId && key !== "projectId"
+                    ? null
+                    : key === "assigneeId"
+                      ? task.assignee?.id
+                      : task[field];
+                const after =
+                  key === "assigneeId" ? updated.assignee?.id : updated[field];
+                return [field, { before: before ?? null, after: after ?? null }];
+              })
+              .filter(
+                ([, value]) => typeof value === "object" && value.before !== value.after,
+              ),
+          ),
+        },
+      },
       tx,
     );
     const assignmentNotification =
@@ -305,7 +370,7 @@ export async function startTask(
 }
 
 /**
- * Purpose: Complete a task from TODO or IN_PROGRESS.
+ * Purpose: Approve a submitted project task or complete a personal task.
  * Inputs: Actor ID, task ID, expected version.
  * Output: Updated task DTO.
  * Side effects: Writes task completion timestamp and activity.
@@ -319,30 +384,9 @@ export async function completeTask(
   await assertCanEditTask(userId, task, false);
   assertTaskVersion(task, version);
   if (task.status === "DONE") return task;
-  if (task.taskType === "STORY") {
-    return runDbTransaction(async (tx) => {
-      const progress = await getSubtaskProgress(task.id, tx);
-      if (progress.total > progress.completed) {
-        throw new AppError(
-          "CONFLICT",
-          409,
-          "Complete every active subtask before completing this Story.",
-        );
-      }
-      return commitTaskTransition(
-        userId,
-        taskId,
-        version,
-        {
-          status: "DONE",
-          previousStatus: task.status as Exclude<TaskStatus, "DONE">,
-          completedAt: new Date(),
-        },
-        "TASK_COMPLETED",
-        tx,
-      );
-    });
-  }
+  if (task.projectId && task.status !== "PENDING_REVIEW")
+    throw new AppError("CONFLICT", 409, "Submit the task for review first.");
+
   return commitTaskTransition(
     userId,
     taskId,
@@ -386,29 +430,57 @@ export async function moveTask(
   taskId: string,
   version: number,
   status: TaskStatus,
+  options: { beforeId?: string | null; reason?: string } = {},
 ): Promise<TaskDto> {
   const task = await getTask(userId, taskId);
   await assertCanEditTask(userId, task, false);
   assertTaskVersion(task, version);
-  if (task.status === status) return task;
+  if (task.status === status && options.beforeId === undefined) return task;
+  if (task.status === "DONE")
+    throw new AppError("CONFLICT", 409, "Reopen this task before moving it.");
+  if (
+    task.projectId &&
+    task.status === "PENDING_REVIEW" &&
+    status !== "PENDING_REVIEW" &&
+    status !== "DONE"
+  ) {
+    if (!options.reason?.trim())
+      throw new AppError("BAD_REQUEST", 400, "Enter a review decision reason.");
+    status = task.previousStatus === "TODO" ? "TODO" : "IN_PROGRESS";
+  }
 
   if (status === "DONE") {
     return completeTask(userId, taskId, version);
   }
 
-  const previousStatus =
-    status === "PENDING_REVIEW" && task.status !== "DONE" ? task.status : null;
-  return commitTaskTransition(
-    userId,
-    taskId,
-    version,
-    { status, previousStatus, completedAt: null },
-    status === "IN_PROGRESS"
-      ? "TASK_STARTED"
-      : status === "PENDING_REVIEW"
-        ? "TASK_UPDATED"
-        : "TASK_REOPENED",
-  );
+  const previousStatus = status === "PENDING_REVIEW" ? task.status : null;
+  return runDbTransaction(async (tx) => {
+    const rank =
+      options.beforeId === undefined
+        ? {}
+        : { position: await insertBeforeTask(task, status, options.beforeId, tx) };
+    const changes =
+      status === task.status
+        ? rank
+        : { status, previousStatus, completedAt: null, ...rank };
+    const eventType =
+      status === task.status
+        ? "TASK_REORDERED"
+        : options.reason
+          ? "TASK_REVIEWED"
+          : status === "IN_PROGRESS"
+            ? "TASK_STARTED"
+            : "TASK_UPDATED";
+    return commitTaskTransition(
+      userId,
+      taskId,
+      version,
+      changes,
+      eventType,
+      tx,
+      options.reason,
+    );
+  });
 }
 
 /**
@@ -447,13 +519,76 @@ async function commitTaskTransition(
   changes: Parameters<typeof updateTaskRow>[2],
   eventType: Parameters<typeof createActivityEvent>[0]["eventType"],
   existingDb?: DbExecutor,
+  reason?: string,
 ): Promise<TaskDto> {
   const operation = async (tx: DbExecutor) => {
+    const before = await findTaskDto(taskId, userId, tx);
+    if (!before || before.version !== version)
+      throw new AppError("CONFLICT", 409, "Task changed on another device.");
+
+    if (before.projectId) {
+      const access = await lockRewardAccess(userId, before.projectId, tx);
+      if (!access || access.archivedAt)
+        throw new AppError("FORBIDDEN", 403, "Project is read-only.");
+      assertCanMutateTask(
+        userId,
+        access.role as import("@/types/domain").ProjectRole,
+        before.assignee?.id ?? null,
+        false,
+      );
+      if (
+        before.status === "DONE" &&
+        (eventType !== "TASK_REOPENED" || !hasExecutiveAccess(access.role))
+      )
+        throw new AppError(
+          "FORBIDDEN",
+          403,
+          "Only the owner or senior manager may reopen completed tasks.",
+        );
+      if ((changes.status === "DONE" || reason) && !isProjectManager(access.role))
+        throw new AppError("FORBIDDEN", 403, "Manager approval required.");
+    }
+    if (before.projectId && before.parentTaskId)
+      await assertChecklistOpen(before.parentTaskId, tx);
+    if (before.taskType === "STORY" && changes.status === "DONE") {
+      if (before.projectId) await lockStory(before.id, tx);
+      const progress = await getSubtaskProgress(before.id, tx);
+      if (progress.total > progress.completed)
+        throw new AppError(
+          "CONFLICT",
+          409,
+          "Complete every active subtask before completing this Story.",
+        );
+    }
     const updated = await updateTaskRow(taskId, version, changes, userId, tx);
     if (!updated) throw new AppError("CONFLICT", 409, "Task changed on another device.");
     try {
       await createActivityEvent(
-        { actorId: userId, projectId: updated.projectId, taskId, eventType },
+        {
+          actorId: userId,
+          projectId: updated.projectId,
+          taskId,
+          eventType,
+          metadata: {
+            changes: Object.fromEntries(
+              (["status", "position", "archivedAt", "completedAt"] as const)
+                .filter((key) => before[key] !== updated[key])
+                .map((key) => [
+                  key,
+                  { before: before[key] ?? null, after: updated[key] ?? null },
+                ]),
+            ),
+            fromStatus: before.status,
+            toStatus: updated.status,
+            previousCompletion: before.completedAt,
+            completedAt: updated.completedAt,
+            beforePosition: before.position,
+            afterPosition: updated.position,
+            archivedBefore: before.archivedAt,
+            archivedAfter: updated.archivedAt,
+            reason,
+          },
+        },
         tx,
       );
     } catch (createEventError) {
@@ -474,8 +609,46 @@ async function commitTaskTransition(
       );
       throw createEventError;
     }
+    if (eventType === "TASK_COMPLETED" && updated.rewardId) {
+      const entry = await earnTaskReward(updated, userId, tx);
+      if (entry)
+        await createActivityEvent(
+          {
+            actorId: userId,
+            projectId: updated.projectId,
+            taskId,
+            eventType: "REWARD_EARNED",
+            metadata: {
+              entityType: "reward",
+              rewardId: entry.rewardId,
+              before: 0,
+              after: entry.amountToman,
+              amountToman: entry.amountToman,
+            },
+          },
+          tx,
+        );
+    }
     if (updated.parentTaskId) {
       try {
+        await createActivityEvent(
+          {
+            actorId: userId,
+            projectId: updated.projectId,
+            taskId: updated.parentTaskId,
+            eventType: "TASK_UPDATED",
+            metadata: {
+              entityType: "checklist",
+              label: updated.title,
+              childId: updated.id,
+              fromStatus: before.status,
+              toStatus: updated.status,
+              before: { status: before.status, archivedAt: before.archivedAt },
+              after: { status: updated.status, archivedAt: updated.archivedAt },
+            },
+          },
+          tx,
+        );
         await applyStoryRollup(userId, updated.parentTaskId, tx);
       } catch (rollupError) {
         writeStructuredLog(
@@ -600,8 +773,8 @@ function assertTaskVersion(task: TaskDto, expectedVersion: number): void {
  * Side effects: Reads task and activity.
  */
 export async function getTaskActivity(userId: string, taskId: string) {
-  await getVisibleTask(userId, taskId);
-  return listTaskActivity(taskId);
+  const task = await getVisibleTask(userId, taskId);
+  return listTaskActivity(taskId, task.projectId);
 }
 
 /**
@@ -644,4 +817,15 @@ async function assertCanEditTask(
   }
   if (allowMemberAssignment && access?.role === "MEMBER") return;
   assertCanMutateTask(userId, access?.role ?? null, task.assignee?.id ?? null, editAny);
+}
+
+/** Purpose: Keep a completed project checklist read-only under concurrent actions. Inputs: Parent ID and active transaction. Output: Void. Side effects: Locks the Story row. */
+export async function assertChecklistOpen(parent: string, tx: DbExecutor) {
+  const story = await lockStory(parent, tx);
+  if (!story || story.archivedAt || story.status === "DONE")
+    throw new AppError(
+      "CONFLICT",
+      409,
+      "Reopen the Story before changing its checklist.",
+    );
 }
