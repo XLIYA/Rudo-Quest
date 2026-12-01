@@ -145,6 +145,21 @@ describe("project administration rules", () => {
     expect(projectRepository.updateMemberRole).not.toHaveBeenCalled();
   });
 
+  it.each(["ADMIN", "SENIOR_MANAGER"] as const)(
+    "prevents %s from appointing or demoting senior managers",
+    async (role) => {
+      projectRepository.findProjectAccess.mockResolvedValue({ role, archivedAt: null });
+      projectRepository.findProjectRole.mockResolvedValue("MEMBER");
+      await expect(
+        changeMemberRole(otherUserId, projectId, invitedUserId, "SENIOR_MANAGER"),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      projectRepository.findProjectRole.mockResolvedValue("SENIOR_MANAGER");
+      await expect(
+        changeMemberRole(otherUserId, projectId, invitedUserId, "VIEWER"),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect(projectRepository.updateMemberRole).not.toHaveBeenCalled();
+    },
+  );
   it("allows the owner to change a non-owner member role", async () => {
     projectRepository.findProjectAccess.mockResolvedValue({
       role: "OWNER",
