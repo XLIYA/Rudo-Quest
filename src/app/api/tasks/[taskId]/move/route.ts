@@ -20,7 +20,7 @@ export async function POST(request: NextRequest, context: Context) {
     const { taskId } = await context.params;
     const body = taskMoveSchema.parse(await readJson(request));
     return apiSuccess(
-      await moveTask(user.id, uuidSchema.parse(taskId), body.version, body.status),
+      await moveTask(user.id, uuidSchema.parse(taskId), body.version, body.status, body),
       { requestId },
     );
   });
