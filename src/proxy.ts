@@ -21,6 +21,15 @@ function createNonce(): string {
  */
 function contentSecurityPolicy(nonce: string): string {
   const isDevelopment = process.env.NODE_ENV !== "production";
+  const storageUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const storage = storageUrl && URL.canParse(storageUrl) ? new URL(storageUrl) : null;
+  const storageOrigins =
+    storage &&
+    (storage.protocol === "https:" ||
+      (storage.protocol === "http:" &&
+        ["localhost", "127.0.0.1", "[::1]"].includes(storage.hostname)))
+      ? [storage.origin]
+      : [];
   // Some version-pinned UI dependencies create style elements without a
   // nonce. Permit only the exact payloads emitted by the installed versions.
   const dynamicStyleHashes = [
@@ -44,6 +53,7 @@ function contentSecurityPolicy(nonce: string): string {
     ].join(" "),
     "style-src-attr 'unsafe-inline'",
     "img-src 'self' data: blob: https://*.supabase.co https://avatars.githubusercontent.com",
+    ["media-src", "'self'", "blob:", ...storageOrigins].join(" "),
     "font-src 'self'",
     [
       "connect-src",
@@ -51,6 +61,7 @@ function contentSecurityPolicy(nonce: string): string {
       ...(isDevelopment
         ? ["http://localhost:4747", "ws://localhost:*", "ws://127.0.0.1:*"]
         : []),
+      ...storageOrigins,
       "https://*.supabase.co",
       "https://*.ingest.sentry.io",
       "https://vitals.vercel-insights.com",
@@ -76,10 +87,6 @@ function applySecurityHeaders(response: NextResponse, csp: string): NextResponse
   response.headers.set("X-Content-Type-Options", "nosniff");
   response.headers.set("X-Frame-Options", "DENY");
   response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
-  response.headers.set(
-    "Permissions-Policy",
-    "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()",
-  );
   return response;
 }
 
