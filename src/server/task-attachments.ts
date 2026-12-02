@@ -29,6 +29,50 @@ export async function isTaskAttachmentContentValid(
   mimeType: string,
 ): Promise<boolean> {
   if (!buffer.length) return false;
+  if (mimeType === "audio/wav") {
+    if (
+      buffer.length < 44 ||
+      buffer.toString("ascii", 0, 4) !== "RIFF" ||
+      buffer.toString("ascii", 8, 12) !== "WAVE"
+    )
+      return false;
+    let format = false;
+    for (let i = 12; i + 8 <= buffer.length;) {
+      const size = buffer.readUInt32LE(i + 4),
+        tag = buffer.toString("ascii", i, i + 4);
+      if (i + 8 + size > buffer.length) return false;
+      if (tag === "fmt " && size >= 16)
+        format = buffer.readUInt16LE(i + 8) > 0 && buffer.readUInt16LE(i + 10) > 0;
+      if (tag === "data" && size > 0 && format) return true;
+      i += 8 + size + (size % 2);
+    }
+    return false;
+  }
+  if (mimeType === "audio/ogg")
+    return (
+      buffer.length > 35 &&
+      buffer.toString("ascii", 0, 4) === "OggS" &&
+      buffer[4] === 0 &&
+      (buffer.subarray(0, 512).includes("OpusHead") ||
+        buffer.subarray(0, 512).includes("vorbis"))
+    );
+  if (mimeType === "audio/webm")
+    return (
+      startsWith(buffer, [0x1a, 0x45, 0xdf, 0xa3]) &&
+      buffer.subarray(0, 160).includes("webm") &&
+      (buffer.includes("A_OPUS") || buffer.includes("A_VORBIS")) &&
+      !buffer.includes("V_VP") &&
+      !buffer.includes("V_AV1")
+    );
+  if (mimeType === "audio/mp4")
+    return (
+      buffer.length > 24 &&
+      buffer.toString("ascii", 4, 8) === "ftyp" &&
+      buffer.includes("moov") &&
+      buffer.includes("soun") &&
+      buffer.includes("mdat") &&
+      !buffer.includes("vide")
+    );
   if (mimeType.startsWith("image/")) {
     try {
       const metadata = await sharp(buffer, { animated: true }).metadata();
