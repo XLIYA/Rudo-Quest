@@ -1,5 +1,9 @@
 /** Browser-safe file allowlist shared by validation, upload UI, and storage policy code. */
 export const taskAttachmentMimeTypes = [
+  "audio/webm",
+  "audio/ogg",
+  "audio/mp4",
+  "audio/wav",
   "image/jpeg",
   "image/png",
   "image/webp",
@@ -25,6 +29,12 @@ export const taskAttachmentMimeTypes = [
 ] as const;
 
 export const taskAttachmentMimeByExtension: Record<string, readonly string[]> = {
+  webm: ["audio/webm"],
+  ogg: ["audio/ogg"],
+  opus: ["audio/ogg"],
+  m4a: ["audio/mp4"],
+  mp4: ["audio/mp4"],
+  wav: ["audio/wav"],
   jpg: ["image/jpeg"],
   jpeg: ["image/jpeg"],
   png: ["image/png"],
