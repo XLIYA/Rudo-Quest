@@ -117,6 +117,6 @@ export async function deleteTaskAttachment(
     throw new AppError("NOT_FOUND", 404, "Attachment not found.");
   }
   await requireAttachmentEditor(userId, taskId);
-  const storagePath = await deleteTaskAttachmentRow(attachmentId, taskId);
+  const storagePath = await deleteTaskAttachmentRow(attachmentId, taskId, userId);
   if (storagePath) await removeTaskAttachmentObject(storagePath);
 }
