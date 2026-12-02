@@ -1,3 +1,4 @@
+import { activityEventTypes } from "@/types/domain";
 import { z } from "zod";
 import { dateSchema } from "@/lib/validation/common";
 
@@ -23,4 +24,18 @@ export const dashboardQuerySchema = z
         message: "Dashboard ranges cannot exceed 32 calendar days.",
       });
     }
+  });
+
+export const activityFiltersSchema = z
+  .object({
+    cursor: z.string().trim().min(1).max(512).optional(),
+    projectId: z.uuid().optional(),
+    actorId: z.uuid().optional(),
+    eventType: z.enum(activityEventTypes).optional(),
+    from: z.iso.datetime({ offset: true }).optional(),
+    to: z.iso.datetime({ offset: true }).optional(),
+  })
+  .refine((v) => !v.from || !v.to || Date.parse(v.from) <= Date.parse(v.to), {
+    path: ["to"],
+    message: "The end must follow the start.",
   });
