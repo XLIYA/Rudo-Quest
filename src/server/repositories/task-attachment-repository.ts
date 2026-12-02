@@ -1,6 +1,16 @@
+import { isProjectManager } from "@/lib/project-roles";
 import { and, desc, eq, gt, isNull, lte } from "drizzle-orm";
-import { profiles, taskAttachments, taskAttachmentUploads } from "@/db/schema";
-import { getDb } from "@/lib/db/client";
+import { AppError } from "@/lib/api/errors";
+import { createActivityEvent } from "./activity-repository";
+import {
+  tasks,
+  projectMemberships,
+  projects,
+  profiles,
+  taskAttachments,
+  taskAttachmentUploads,
+} from "@/db/schema";
+import { getDb, type DbExecutor } from "@/lib/db/client";
 import { createProfileAssetUrlMap, profileAssetUrl } from "@/server/profile-assets";
 import { createTaskAttachmentUrlMap } from "@/server/task-attachments";
 import type { TaskAttachmentDto } from "@/types/domain";
@@ -67,23 +77,62 @@ export async function listTaskAttachmentRows(
   return toDtos(rows);
 }
 
+async function lockAttachmentParent(tx: DbExecutor, taskId: string, userId: string) {
+  const [task] = await tx.select().from(tasks).where(eq(tasks.id, taskId)).for("update");
+  if (!task || task.archivedAt || task.status === "DONE")
+    throw new AppError("CONFLICT", 409, "Task is read-only.");
+  if (task.projectId) {
+    const [access] = await tx
+      .select({ role: projectMemberships.role, archived: projects.archivedAt })
+      .from(projectMemberships)
+      .innerJoin(projects, eq(projects.id, projectMemberships.projectId))
+      .where(and(eq(projects.id, task.projectId), eq(projectMemberships.userId, userId)))
+      .for("share");
+    if (
+      !access ||
+      access.archived ||
+      !(
+        isProjectManager(access.role) ||
+        (access.role === "MEMBER" && task.assigneeId === userId)
+      )
+    )
+      throw new AppError("FORBIDDEN", 403, "Cannot manage attachments.");
+  } else if (task.createdBy !== userId)
+    throw new AppError("FORBIDDEN", 403, "Cannot manage attachments.");
+  return task.projectId;
+}
+
 export async function insertTaskLinkAttachment(input: {
   taskId: string;
   userId: string;
   label: string;
   url: string;
 }): Promise<TaskAttachmentDto> {
-  const [row] = await getDb()
-    .insert(taskAttachments)
-    .values({
-      taskId: input.taskId,
-      createdBy: input.userId,
-      kind: "LINK",
-      label: input.label,
-      url: input.url,
-    })
-    .returning();
-  if (!row) throw new Error("Task attachment insert returned no row.");
+  const row = await getDb().transaction(async (tx) => {
+    const projectId = await lockAttachmentParent(tx, input.taskId, input.userId);
+    const [row] = await tx
+      .insert(taskAttachments)
+      .values({
+        taskId: input.taskId,
+        createdBy: input.userId,
+        kind: "LINK",
+        label: input.label,
+        url: input.url,
+      })
+      .returning();
+    if (!row) throw new Error("Task attachment insert returned no row.");
+    await createActivityEvent(
+      {
+        projectId,
+        actorId: input.userId,
+        taskId: input.taskId,
+        eventType: "ATTACHMENT_ADDED",
+        metadata: { entityType: "attachment", after: row.id, label: row.label },
+      },
+      tx,
+    );
+    return row;
+  });
   const exact = (await listTaskAttachmentRows(input.taskId)).find(
     (item) => item.id === row.id,
   );
@@ -132,6 +181,7 @@ export async function commitTaskAttachmentUpload(input: {
   userId: string;
 }): Promise<TaskAttachmentDto | null> {
   const attachmentId = await getDb().transaction(async (tx) => {
+    const projectId = await lockAttachmentParent(tx, input.taskId, input.userId);
     const [upload] = await tx
       .select()
       .from(taskAttachmentUploads)
@@ -165,6 +215,20 @@ export async function commitTaskAttachmentUpload(input: {
       .update(taskAttachmentUploads)
       .set({ committedAt: new Date() })
       .where(eq(taskAttachmentUploads.id, upload.id));
+    await createActivityEvent(
+      {
+        actorId: input.userId,
+        projectId,
+        taskId: input.taskId,
+        eventType: "ATTACHMENT_ADDED",
+        metadata: {
+          entityType: "attachment",
+          after: attachment.id,
+          label: upload.fileName,
+        },
+      },
+      tx,
+    );
     return attachment.id;
   });
   if (!attachmentId) return null;
@@ -187,12 +251,30 @@ export async function findTaskAttachmentRow(id: string): Promise<AttachmentRow |
 export async function deleteTaskAttachmentRow(
   id: string,
   taskId: string,
+  userId: string,
 ): Promise<string | null> {
-  const [row] = await getDb()
-    .delete(taskAttachments)
-    .where(and(eq(taskAttachments.id, id), eq(taskAttachments.taskId, taskId)))
-    .returning({ storagePath: taskAttachments.storagePath });
-  return row?.storagePath ?? null;
+  return getDb().transaction(async (tx) => {
+    const projectId = await lockAttachmentParent(tx, taskId, userId);
+    const [row] = await tx
+      .delete(taskAttachments)
+      .where(and(eq(taskAttachments.id, id), eq(taskAttachments.taskId, taskId)))
+      .returning({
+        storagePath: taskAttachments.storagePath,
+        label: taskAttachments.label,
+      });
+    if (row)
+      await createActivityEvent(
+        {
+          actorId: userId,
+          projectId,
+          taskId,
+          eventType: "ATTACHMENT_REMOVED",
+          metadata: { entityType: "attachment", before: id, label: row.label },
+        },
+        tx,
+      );
+    return row?.storagePath ?? null;
+  });
 }
 
 export async function listExpiredTaskAttachmentUploads(limit = 100) {
