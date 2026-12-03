@@ -1,3 +1,8 @@
+import { executiveRoles } from "@/lib/project-roles";
+import { alias } from "drizzle-orm/pg-core";
+import { and, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
+import { getDb } from "@/lib/db/client";
+import { projects, projectMemberships, tasks as taskTable, profiles } from "@/db/schema";
 import { addDays, format, subDays } from "date-fns";
 import { listProjectSummaries } from "@/server/repositories/project-repository";
 import {
@@ -44,6 +49,7 @@ export async function getDashboardAggregate(input: {
     listDashboardTasks({
       userId: input.userId,
       to: yesterday,
+      overdueOnly: true,
       incompleteOnly: true,
     }),
     listCompletionCounts({
@@ -71,7 +77,10 @@ export async function getDashboardAggregate(input: {
   const completed = days.reduce((sum, day) => sum + day.completed, 0);
   const total = days.reduce((sum, day) => sum + day.total, 0);
   return {
-    today: { overdue, tasks: todayTasks },
+    today: {
+      overdue,
+      tasks: todayTasks.filter((task) => !overdue.some((late) => late.id === task.id)),
+    },
     weeklyProgress: {
       completed,
       total,
@@ -91,4 +100,71 @@ export async function getDashboardAggregate(input: {
       )
       .slice(0, 4),
   };
+}
+
+/** Purpose: Aggregate managed projects and assignees by task creation cohort. Inputs: Viewer and optional scope. Output: Grouped workload and deadline counts. Side effects: Reads project memberships, tasks and profiles. */
+export async function executiveWorkload(
+  userId: string,
+  filters: { projectId?: string; actorId?: string; from?: string; to?: string },
+) {
+  const tasks = taskTable;
+  return getDb()
+    .select({
+      projectId: projects.id,
+      project: projects.title,
+      memberId: tasks.assigneeId,
+      member: profiles.displayName,
+      total: sql<number>`count(${tasks.id}) filter(where ${tasks.archivedAt} is null)::int`,
+      completed: sql<number>`count(*) filter(where ${tasks.archivedAt} is null and ${tasks.status}='DONE')::int`,
+      active: sql<number>`count(*) filter(where ${tasks.archivedAt} is null and ${tasks.status}='IN_PROGRESS')::int`,
+      review: sql<number>`count(*) filter(where ${tasks.archivedAt} is null and ${tasks.status}='PENDING_REVIEW')::int`,
+      overdue: sql<number>`count(*) filter(where ${tasks.archivedAt} is null and ${tasks.status}<>'DONE' and ${tasks.deadlineAt}<now())::int`,
+      archived: sql<number>`count(*) filter(where ${tasks.archivedAt} is not null)::int`,
+    })
+    .from(projectMemberships)
+    .innerJoin(projects, eq(projects.id, projectMemberships.projectId))
+    .leftJoin(
+      tasks,
+      and(
+        eq(tasks.projectId, projects.id),
+        isNull(tasks.parentTaskId),
+        filters.actorId ? eq(tasks.assigneeId, filters.actorId) : undefined,
+        filters.from ? gte(tasks.createdAt, new Date(filters.from)) : undefined,
+        filters.to ? lte(tasks.createdAt, new Date(filters.to)) : undefined,
+      ),
+    )
+    .leftJoin(profiles, eq(profiles.id, tasks.assigneeId))
+    .where(
+      and(
+        eq(projectMemberships.userId, userId),
+        inArray(projectMemberships.role, [...executiveRoles]),
+        filters.projectId ? eq(projects.id, filters.projectId) : undefined,
+      ),
+    )
+    .groupBy(projects.id, tasks.assigneeId, profiles.displayName)
+    .orderBy(projects.title, profiles.displayName);
+}
+
+/** Purpose: List all members available to a manager's filters, including those without assignments. Inputs: Viewer and optional project. Output: Project and member labels. Side effects: Performs one membership-scoped read. */
+export async function executiveMembers(userId: string, projectId?: string) {
+  const members = alias(projectMemberships, "report_members");
+  return getDb()
+    .select({
+      projectId: projects.id,
+      project: projects.title,
+      memberId: members.userId,
+      member: profiles.displayName,
+    })
+    .from(projectMemberships)
+    .innerJoin(projects, eq(projects.id, projectMemberships.projectId))
+    .innerJoin(members, eq(members.projectId, projects.id))
+    .innerJoin(profiles, eq(profiles.id, members.userId))
+    .where(
+      and(
+        eq(projectMemberships.userId, userId),
+        inArray(projectMemberships.role, [...executiveRoles]),
+        projectId ? eq(projects.id, projectId) : undefined,
+      ),
+    )
+    .orderBy(projects.title, profiles.displayName);
 }
