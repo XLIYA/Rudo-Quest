@@ -7,6 +7,7 @@
 export const protectedAppRoutes = [
   "/dashboard",
   "/weekly",
+  "/tasks",
   "/projects",
   "/profile",
   "/notifications",
