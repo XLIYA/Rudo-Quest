@@ -9,9 +9,6 @@ const taskRepository = vi.hoisted(() => ({
   restoreTaskRow: vi.fn(),
   rollUpStoryStatus: vi.fn(),
 }));
-const profileRepository = vi.hoisted(() => ({
-  findProfileById: vi.fn(),
-}));
 const projectRepository = vi.hoisted(() => ({
   findProjectAccess: vi.fn(),
 }));
@@ -30,7 +27,6 @@ const transaction = vi.hoisted(() => ({
 
 vi.mock("@/server/repositories/task-history-repository", () => historyRepository);
 vi.mock("@/server/repositories/task-repository", () => taskRepository);
-vi.mock("@/server/repositories/profile-repository", () => profileRepository);
 vi.mock("@/server/repositories/project-repository", () => projectRepository);
 vi.mock("@/server/services/task-service", () => taskService);
 vi.mock("@/server/repositories/activity-repository", () => activityRepository);
@@ -82,7 +78,6 @@ function archivedTask(overrides: Partial<TaskDto> = {}): TaskDto {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  profileRepository.findProfileById.mockResolvedValue({ timeZone: "Asia/Tehran" });
   historyRepository.listTaskHistory.mockResolvedValue({ items: [] });
   taskService.getVisibleTask.mockResolvedValue(archivedTask());
   taskRepository.restoreTaskRow.mockResolvedValue(
@@ -95,23 +90,14 @@ beforeEach(() => {
 });
 
 describe("getTaskHistory", () => {
-  it("uses the viewer profile timezone to calculate the missed cutoff", async () => {
-    vi.setSystemTime(new Date("2026-08-08T21:30:00.000Z"));
-
+  it("delegates the missed cutoff to the database clock", async () => {
     await getTaskHistory(userId, { view: "missed" });
-
-    expect(historyRepository.listTaskHistory).toHaveBeenCalledWith(
-      expect.objectContaining({
-        userId,
-        view: "missed",
-        todayDate: "2026-08-09",
-      }),
-    );
-    vi.useRealTimers();
+    expect(historyRepository.listTaskHistory).toHaveBeenCalledWith({
+      userId,
+      view: "missed",
+      cursor: undefined,
+    });
   });
-});
-
-describe("restoreTask", () => {
   it("restores an archived task and records activity in the same transaction", async () => {
     await expect(restoreTask(userId, taskId, 2)).resolves.toMatchObject({
       id: taskId,
