@@ -1,4 +1,6 @@
-import { and, desc, eq, isNotNull, isNull, lt, or } from "drizzle-orm";
+import { executiveRoles } from "@/lib/project-roles";
+import { sql } from "drizzle-orm";
+import { inArray, and, desc, eq, gte, lte, isNotNull, isNull, lt, or } from "drizzle-orm";
 import { AppError } from "@/lib/api/errors";
 import { activityEvents, profiles, projectMemberships, tasks } from "@/db/schema";
 import { getDb, type DbExecutor } from "@/lib/db/client";
@@ -6,33 +8,28 @@ import { createProfileAssetUrlMap, profileAssetUrl } from "@/server/profile-asse
 import type { ActivityEventDto, ActivityEventType } from "@/types/domain";
 import { uuidSchema } from "@/lib/validation/common";
 
-/**
- * Purpose: Persist a sanitized activity event.
- * Inputs: Actor, project/task scope, event type, and safe metadata.
- * Output: Created activity row.
- * Side effects: Writes activity_events.
- * Business rule: Callers must not include private task descriptions in metadata.
- */
-export async function createActivityEvent(
-  input: {
-    actorId: string | null;
-    projectId?: string | null;
-    taskId?: string | null;
-    eventType: ActivityEventType;
-    metadata?: Record<string, string | number | boolean | null>;
-  },
-  db: DbExecutor = getDb(),
-) {
-  const [created] = await db
+type NewActivity = {
+  actorId: string | null;
+  projectId?: string | null;
+  taskId?: string | null;
+  eventType: ActivityEventType;
+  metadata?: Record<string, unknown>;
+};
+/** Purpose: Persist related scoped audit events in one statement. Inputs: Event snapshots and transaction. Output: Inserted rows. Side effects: Appends to activity history. */
+export function createActivityEvents(events: NewActivity[], db: DbExecutor = getDb()) {
+  return db
     .insert(activityEvents)
-    .values({
-      actorId: input.actorId,
-      projectId: input.projectId ?? null,
-      taskId: input.taskId ?? null,
-      eventType: input.eventType,
-      metadata: input.metadata ?? {},
-    })
+    .values(
+      events.map((input) => ({
+        ...input,
+        metadata: { entityType: input.taskId ? "task" : "project", ...input.metadata },
+      })),
+    )
     .returning();
+}
+/** Purpose: Append one scoped audit event. Inputs: Actor, entity, event and transaction. Output: Inserted event. Side effects: Writes activity history. */
+export async function createActivityEvent(input: NewActivity, db: DbExecutor = getDb()) {
+  const [created] = await createActivityEvents([input], db);
   return created;
 }
 
@@ -46,6 +43,11 @@ export async function listActivityForUser(input: {
   userId: string;
   cursor?: string;
   projectId?: string;
+  managedOnly?: boolean;
+  actorId?: string;
+  eventType?: ActivityEventType;
+  from?: string;
+  to?: string;
   limit?: number;
 }): Promise<{ items: ActivityEventDto[]; cursor?: string }> {
   const limit = input.limit ?? 30;
@@ -62,6 +64,7 @@ export async function listActivityForUser(input: {
       taskTitle: tasks.title,
       taskScheduledDate: tasks.scheduledDate,
       taskArchivedAt: tasks.archivedAt,
+      metadata: activityEvents.metadata,
       eventType: activityEvents.eventType,
       createdAt: activityEvents.createdAt,
       viewerUserId: projectMemberships.userId,
@@ -78,7 +81,13 @@ export async function listActivityForUser(input: {
         eq(projectMemberships.userId, input.userId),
       ),
     )
-    .leftJoin(tasks, eq(activityEvents.taskId, tasks.id))
+    .leftJoin(
+      tasks,
+      and(
+        eq(activityEvents.taskId, tasks.id),
+        sql`${activityEvents.projectId} is not distinct from ${tasks.projectId}`,
+      ),
+    )
     .where(
       and(
         cursor
@@ -90,11 +99,19 @@ export async function listActivityForUser(input: {
               ),
             )
           : undefined,
+        input.managedOnly
+          ? inArray(projectMemberships.role, [...executiveRoles])
+          : undefined,
+        input.actorId ? eq(activityEvents.actorId, input.actorId) : undefined,
+        input.eventType ? eq(activityEvents.eventType, input.eventType) : undefined,
+        input.from ? gte(activityEvents.createdAt, new Date(input.from)) : undefined,
+        input.to ? lte(activityEvents.createdAt, new Date(input.to)) : undefined,
         input.projectId ? eq(activityEvents.projectId, input.projectId) : undefined,
         or(
           isNotNull(projectMemberships.userId),
           and(isNull(activityEvents.projectId), eq(activityEvents.actorId, input.userId)),
           and(
+            isNull(activityEvents.projectId),
             isNull(tasks.projectId),
             or(eq(tasks.createdBy, input.userId), eq(tasks.assigneeId, input.userId)),
           ),
@@ -120,8 +137,13 @@ export async function listActivityForUser(input: {
     projectId: row.projectId,
     taskId: row.taskId,
     task: mapActivityTaskContext(row),
+    metadata: Object.fromEntries(
+      Object.entries(row.metadata ?? {}).filter(([key]) =>
+        ["entityType", "changes", "before", "after"].includes(key),
+      ),
+    ),
     eventType: row.eventType as ActivityEventType,
-    label: humanizeActivity(row.eventType as ActivityEventType),
+    label: humanizeActivity(row.eventType as ActivityEventType, row.metadata),
     createdAt: row.createdAt.toISOString(),
   }));
   // The cursor represents the final row already returned. The next request uses
@@ -213,7 +235,9 @@ export function canViewActivityRow(
   if (row.viewerUserId === userId) return true;
   if (!row.projectId && row.actorId === userId) return true;
   return (
-    !row.taskProjectId && (row.taskCreatedBy === userId || row.taskAssigneeId === userId)
+    !row.projectId &&
+    !row.taskProjectId &&
+    (row.taskCreatedBy === userId || row.taskAssigneeId === userId)
   );
 }
 
@@ -223,7 +247,7 @@ export function canViewActivityRow(
  * Output: Human-readable label.
  * Side effects: None.
  */
-export function humanizeActivity(type: ActivityEventType): string {
+export function humanizeActivity(type: ActivityEventType, metadata?: unknown): string {
   const labels: Record<ActivityEventType, string> = {
     PROJECT_CREATED: "created a project",
     PROJECT_UPDATED: "updated a project",
@@ -231,6 +255,11 @@ export function humanizeActivity(type: ActivityEventType): string {
     MEMBER_INVITED: "invited a member",
     MEMBER_JOINED: "joined a project",
     MEMBER_REMOVED: "removed a member",
+    TASK_REORDERED: "reordered a task",
+    TASK_REVIEWED: "reviewed a task",
+    ATTACHMENT_ADDED: "added an attachment",
+    ATTACHMENT_REMOVED: "removed an attachment",
+    REWARD_EARNED: "recorded an internal reward",
     TASK_CREATED: "created a task",
     TASK_UPDATED: "updated a task",
     TASK_ASSIGNED: "assigned a task",
@@ -242,5 +271,21 @@ export function humanizeActivity(type: ActivityEventType): string {
     GITHUB_CONNECTED: "connected GitHub",
     GITHUB_DISCONNECTED: "disconnected GitHub",
   };
+  if (metadata && typeof metadata === "object") {
+    const details = metadata as Record<string, unknown>;
+    if (
+      typeof details.fromStatus === "string" &&
+      typeof details.toStatus === "string" &&
+      details.fromStatus !== details.toStatus
+    )
+      return `moved a task from ${details.fromStatus.replaceAll("_", " ")} to ${details.toStatus.replaceAll("_", " ")}${details.reason ? " · " + details.reason : ""}`;
+    if (details.changes && typeof details.changes === "object") {
+      const fields = Object.keys(details.changes);
+      if (fields.length) return `updated ${fields.join(", ")}`;
+    }
+    if (typeof details.amountToman === "number")
+      return `${labels[type]} · ${details.amountToman.toLocaleString()} toman`;
+    if (typeof details.label === "string") return `${labels[type]} · ${details.label}`;
+  }
   return labels[type];
 }
