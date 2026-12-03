@@ -1,15 +1,10 @@
 import type { NextRequest } from "next/server";
-import { z } from "zod";
+import { activityFiltersSchema } from "@/lib/validation/dashboard";
 import { apiSuccess } from "@/lib/api/response";
-import { cursorSchema } from "@/lib/validation/common";
+
 import { withApiHandler } from "@/server/api/handler";
 import { requireCurrentUser } from "@/server/auth/current-user";
-import { listActivityForUser } from "@/server/repositories/activity-repository";
-
-const activityQuerySchema = z.object({
-  cursor: cursorSchema,
-  projectId: z.uuid().optional(),
-});
+import { getActivity } from "@/server/services/dashboard-service";
 
 /**
  * Purpose: Return cursor-paginated activity visible to the user.
@@ -20,14 +15,10 @@ const activityQuerySchema = z.object({
 export async function GET(request: NextRequest) {
   return withApiHandler(request, async (requestId) => {
     const user = await requireCurrentUser();
-    const query = activityQuerySchema.parse(
+    const query = activityFiltersSchema.parse(
       Object.fromEntries(request.nextUrl.searchParams),
     );
-    const result = await listActivityForUser({
-      userId: user.id,
-      cursor: query.cursor,
-      projectId: query.projectId,
-    });
+    const result = await getActivity(user.id, query);
     return apiSuccess(result, { requestId });
   });
 }
