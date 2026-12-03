@@ -75,7 +75,6 @@ export function decodeTaskHistoryCursor(value: string): TaskHistoryCursor {
 export async function listTaskHistory(input: {
   userId: string;
   view: TaskHistoryView;
-  todayDate: string;
   cursor?: string;
   limit?: number;
 }): Promise<TaskHistoryPageDto> {
@@ -98,7 +97,7 @@ export async function listTaskHistory(input: {
       ? and(
           isNull(tasks.archivedAt),
           ne(tasks.status, "DONE"),
-          lt(tasks.scheduledDate, input.todayDate),
+          lt(tasks.deadlineAt, sql`now()`),
           or(isNull(tasks.projectId), isNull(projects.archivedAt)),
         )
       : isNotNull(tasks.archivedAt);
@@ -129,6 +128,8 @@ export async function listTaskHistory(input: {
       ),
       status: tasks.status,
       previousStatus: tasks.previousStatus,
+      position: tasks.position,
+      deadlineAt: tasks.deadlineAt,
       scheduledDate: tasks.scheduledDate,
       scheduledTime: tasks.scheduledTime,
       scheduledTimeZone: tasks.scheduledTimeZone,
@@ -156,7 +157,7 @@ export async function listTaskHistory(input: {
     )
     .where(and(viewCondition, isNull(tasks.parentTaskId), visibility, cursorCondition))
     .orderBy(
-      input.view === "missed" ? desc(tasks.scheduledDate) : desc(tasks.archivedAt),
+      input.view === "missed" ? desc(tasks.deadlineAt) : desc(tasks.archivedAt),
       desc(tasks.id),
     )
     .limit(limit + 1);
@@ -172,8 +173,9 @@ export async function listTaskHistory(input: {
 
   const last = deliveredRows[deliveredRows.length - 1];
   if (!last) return { items };
-  const sortValue =
-    input.view === "missed" ? last.scheduledDate : last.archivedAt?.toISOString();
+  const sortValue = (
+    input.view === "missed" ? last.deadlineAt : last.archivedAt
+  )?.toISOString();
   return sortValue
     ? { items, cursor: encodeTaskHistoryCursor(sortValue, last.id) }
     : { items };
@@ -187,16 +189,7 @@ export async function listTaskHistory(input: {
  * Failure behavior: Rejects sort values that do not match the selected view.
  */
 function historyCursorCondition(view: TaskHistoryView, cursor: TaskHistoryCursor): SQL {
-  if (view === "missed") {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(cursor.sortValue)) {
-      throw new AppError("BAD_REQUEST", 400, "Task history cursor is invalid.");
-    }
-    return or(
-      lt(tasks.scheduledDate, cursor.sortValue),
-      and(eq(tasks.scheduledDate, cursor.sortValue), lt(tasks.id, cursor.id)),
-    )!;
-  }
-
+  const field = view === "missed" ? tasks.deadlineAt : tasks.archivedAt;
   const archivedAt = new Date(cursor.sortValue);
   if (
     Number.isNaN(archivedAt.getTime()) ||
@@ -204,10 +197,7 @@ function historyCursorCondition(view: TaskHistoryView, cursor: TaskHistoryCursor
   ) {
     throw new AppError("BAD_REQUEST", 400, "Task history cursor is invalid.");
   }
-  return or(
-    lt(tasks.archivedAt, archivedAt),
-    and(eq(tasks.archivedAt, archivedAt), lt(tasks.id, cursor.id)),
-  )!;
+  return or(lt(field, archivedAt), and(eq(field, archivedAt), lt(tasks.id, cursor.id)))!;
 }
 
 /**
@@ -308,6 +298,8 @@ export async function listProjectArchivedTasks(input: {
       ),
       status: tasks.status,
       previousStatus: tasks.previousStatus,
+      position: tasks.position,
+      deadlineAt: tasks.deadlineAt,
       scheduledDate: tasks.scheduledDate,
       scheduledTime: tasks.scheduledTime,
       scheduledTimeZone: tasks.scheduledTimeZone,
