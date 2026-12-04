@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { format, isValid, parseISO } from "date-fns";
 import { CalendarDays } from "lucide-react";
+import { AppIconButton } from "./app-icon-button";
 import { AppInput, type AppInputProps } from "./app-input";
 import { Calendar } from "./calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
@@ -60,14 +61,13 @@ export function AppDatePicker({
         }}
         endAdornment={
           <PopoverTrigger asChild>
-            <button
-              type="button"
+            <AppIconButton
               disabled={disabled}
-              aria-label={`Open ${label ?? props["aria-label"] ?? "date"} calendar`}
-              className="flex size-11 items-center justify-center rounded-md text-text-secondary hover:text-brand focus-visible:outline-2 focus-visible:outline-brand"
+              label={`Open ${label ?? props["aria-label"] ?? "date"} calendar`}
+              className="border-0 bg-transparent shadow-none hover:text-brand"
             >
               <CalendarDays className="size-4" aria-hidden="true" />
-            </button>
+            </AppIconButton>
           </PopoverTrigger>
         }
       />
