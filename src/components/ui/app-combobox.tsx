@@ -109,7 +109,7 @@ export function AppCombobox({
               onClick={() => selectOption(index)}
               onMouseEnter={() => setHighlightedIndex(index)}
             >
-              {option.label}
+              <bdi dir="auto">{option.label}</bdi>
             </li>
           ))}
         </ul>
