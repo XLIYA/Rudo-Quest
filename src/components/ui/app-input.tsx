@@ -18,20 +18,20 @@ export const AppInput = forwardRef<HTMLInputElement, AppInputProps>(
     const generatedId = useId();
     const inputId = id ?? props.name ?? generatedId;
     return (
-      <div className="grid gap-1.5">
+      <div className="grid min-w-0 grid-cols-1 gap-1.5">
         {label ? (
           <label htmlFor={inputId} className="text-sm font-medium text-text-primary">
             {label}
           </label>
         ) : null}
-        <div className="relative">
+        <div className="relative min-w-0">
           <input
             ref={ref}
             id={inputId}
             aria-invalid={Boolean(error)}
             aria-describedby={error ? `${inputId}-error` : undefined}
             className={cn(
-              "neo-input min-h-11 w-full bg-surface px-3 text-sm text-text-primary outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-text-tertiary focus:border-quest focus:shadow-[0_3px_0_var(--ink)]",
+              "neo-input min-h-11 min-w-0 w-full text-start bg-surface px-3 text-sm text-text-primary outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-text-tertiary focus:border-quest focus:shadow-[0_3px_0_var(--ink)]",
               endAdornment ? "pe-12" : null,
               error ? "border-error" : null,
               className,
@@ -42,6 +42,9 @@ export const AppInput = forwardRef<HTMLInputElement, AppInputProps>(
               (props.type === "email" ||
               props.type === "url" ||
               props.type === "tel" ||
+              props.type === "datetime-local" ||
+              props.type === "date" ||
+              props.type === "time" ||
               props.type === "number"
                 ? "ltr"
                 : "auto")
