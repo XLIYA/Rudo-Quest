@@ -20,7 +20,7 @@ export const AppTextarea = forwardRef<HTMLTextAreaElement, AppTextareaProps>(
     return (
       <label
         htmlFor={inputId}
-        className="grid gap-1.5 text-sm font-medium text-text-primary"
+        className="grid min-w-0 grid-cols-1 gap-1.5 text-sm font-medium text-text-primary"
       >
         {label ? <span>{label}</span> : null}
         <textarea
@@ -29,7 +29,7 @@ export const AppTextarea = forwardRef<HTMLTextAreaElement, AppTextareaProps>(
           aria-invalid={Boolean(error)}
           aria-describedby={error ? errorId : props["aria-describedby"]}
           className={cn(
-            "neo-input min-h-28 bg-surface px-3 py-2 text-sm text-text-primary outline-none transition-colors placeholder:text-text-tertiary focus:border-brand focus:shadow-[0_3px_0_var(--ink)]",
+            "neo-input min-h-28 w-full min-w-0 resize-y text-start [overflow-wrap:anywhere] bg-surface px-3 py-2 text-sm text-text-primary outline-none transition-colors placeholder:text-text-tertiary focus:border-brand focus:shadow-[0_3px_0_var(--ink)]",
             error ? "border-error" : null,
             className,
           )}
