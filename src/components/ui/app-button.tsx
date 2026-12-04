@@ -4,16 +4,19 @@ import { forwardRef, type ButtonHTMLAttributes } from "react";
 import { cn } from "@/lib/utils/cn";
 
 const buttonVariants = cva(
-  "neo-button inline-flex min-h-11 items-center justify-center gap-2 rounded-md border-2 border-transparent px-4 text-sm font-semibold shadow-[0_3px_0_var(--ink)] transition-[background-color,border-color,color,box-shadow,transform] duration-150 active:translate-y-[3px] active:shadow-none disabled:pointer-events-none disabled:opacity-55 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-quest",
+  "inline-flex min-h-11 items-center justify-center gap-2 rounded-md border-2 border-transparent px-4 text-sm font-semibold shadow-[0_3px_0_var(--ink)] transition-[background-color,border-color,color,box-shadow,transform] duration-150 active:translate-y-[3px] active:shadow-none disabled:pointer-events-none disabled:opacity-55 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-quest",
   {
     variants: {
       variant: {
-        primary: "border-brand-hover bg-brand text-white hover:bg-brand-hover",
+        plain: "",
+        primary:
+          "neo-button border-brand-hover bg-brand text-quest-contrast hover:bg-brand-hover",
         secondary:
-          "border-border-strong bg-surface text-text-primary hover:border-quest-muted hover:bg-quest-soft",
+          "neo-button border-border-strong bg-surface text-text-primary hover:border-quest-muted hover:bg-quest-soft",
         ghost:
-          "border-transparent text-text-secondary shadow-none hover:bg-surface-muted hover:text-text-primary active:translate-y-0",
-        danger: "border-error-contrast bg-error text-error-contrast hover:opacity-90",
+          "border-0 text-text-secondary shadow-none hover:bg-surface-muted hover:text-text-primary active:translate-y-0",
+        danger:
+          "neo-button border-error-contrast bg-error text-error-contrast hover:opacity-90",
       },
       size: {
         sm: "min-h-11 px-3 text-xs",
@@ -21,6 +24,7 @@ const buttonVariants = cva(
         lg: "min-h-12 px-5",
       },
     },
+
     defaultVariants: { variant: "primary", size: "md" },
   },
 );
@@ -41,7 +45,12 @@ export const AppButton = forwardRef<HTMLButtonElement, AppButtonProps>(
     return (
       <Comp
         ref={ref}
-        className={cn(buttonVariants({ variant, size }), className)}
+        className={cn(
+          variant === "plain"
+            ? "min-w-0 text-start focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-55"
+            : buttonVariants({ variant, size }),
+          className,
+        )}
         {...buttonProps}
       />
     );
