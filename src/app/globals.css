@@ -27,9 +27,9 @@
   --quest-soft: var(--brand-soft);
   --quest-muted: #e7cfc1;
   --quest-contrast: #ffffff;
-  --success: #198754;
+  --success: #116d43;
   --success-soft: #e6f4ed;
-  --warning: #b7791f;
+  --warning: #895411;
   --warning-soft: #fff4d8;
   --error: #b00020;
   --error-soft: #ffebee;
@@ -167,6 +167,10 @@
   --project-gray-dark: #aaa69e;
   --project-gray-text: #413f3a;
   --project-gray-focus: #a5a19a;
+  --info: #235a92;
+  --info-soft: #e0efff;
+  --violet: #723da3;
+  --violet-soft: #f1e5ff;
   --ink: #24231f;
   --radius-sm: 8px;
   --radius-md: 12px;
@@ -196,6 +200,10 @@
   --text-tertiary: #837f76;
   --border: #4a463f;
   --border-strong: #625c52;
+  --info: #9fceff;
+  --info-soft: #223e56;
+  --violet: #d2aeff;
+  --violet-soft: #443053;
   --ink: #0c0b09;
   --brand: #e07a57;
   --brand-hover: #ec9271;
@@ -313,6 +321,10 @@
 
 @theme inline {
   --color-background: var(--background);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-violet: var(--violet);
+  --color-violet-soft: var(--violet-soft);
   --color-surface: var(--surface);
   --color-surface-muted: var(--surface-muted);
   --color-surface-elevated: var(--surface-elevated);
@@ -496,11 +508,13 @@ a {
   text-decoration: none;
 }
 
-button,
-input,
-textarea,
-select {
-  font: inherit;
+@layer base {
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+  }
 }
 
 button:focus-visible,
@@ -522,31 +536,54 @@ select:focus-visible,
   color: var(--text-primary);
 }
 
-.app-card {
-  border: 2px solid var(--border-strong);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  box-shadow: 0 4px 0 var(--ink);
+@layer components {
+  .app-card,
+  .neo-card,
+  .neo-tile {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    border: 2px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    box-shadow: var(--shadow-surface);
+  }
+  .neo-tile {
+    border-color: var(--border);
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--surface-muted) 68%, var(--surface));
+    box-shadow: 0 3px 0 var(--ink);
+  }
+  .neo-button {
+    border-width: 2px;
+    border-style: solid;
+    box-shadow: 0 3px 0 var(--ink);
+  }
+  .neo-button:active:not(:disabled) {
+    transform: translateY(3px);
+    box-shadow: none;
+  }
 }
-
-.neo-card {
-  border: 2px solid var(--border-strong);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  box-shadow: var(--shadow-surface);
+@layer base {
+  :where(.dialog-surface, [data-app-content]) :where(.grid, .flex) > * {
+    min-width: 0;
+  }
 }
-
-.neo-button {
-  border-width: 2px;
-  border-style: solid;
-  box-shadow: 0 3px 0 var(--ink);
+.dialog-surface {
+  overflow-wrap: anywhere;
 }
-
-.neo-button:active:not(:disabled) {
-  transform: translateY(3px);
-  box-shadow: none;
+.dialog-surface :where(form, aside, fieldset, section, dl, article) {
+  min-width: 0;
+  max-width: 100%;
 }
-
+.dialog-surface :where(aside, form, section, fieldset).grid:not([class*="grid-cols-"]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.dialog-surface dd {
+  text-align: end;
+}
+.dialog-surface dt {
+  flex-shrink: 0;
+}
 .neo-input {
   border-width: 2px;
   border-color: var(--border-strong);
@@ -694,7 +731,9 @@ select:focus-visible,
 /* Reward emphasis stays static after a short entrance; no perpetual paint loop. */
 [data-reward="true"] {
   border-color: var(--brand);
-  box-shadow: inset 3px 0 0 var(--brand);
+  box-shadow:
+    inset 3px 0 0 var(--brand),
+    var(--shadow-surface);
 }
 @media (prefers-reduced-motion: no-preference) {
   .app-card {
@@ -712,4 +751,25 @@ body:has([data-app-content]) {
   height: 100%;
   overflow: hidden;
   overscroll-behavior: none;
+}
+
+.header-help summary::-webkit-details-marker {
+  display: none;
+}
+.header-help > p {
+  inset-inline-start: auto;
+  inset-inline-end: 0;
+}
+@media (max-width: 640px) {
+  .header-help > p {
+    position: fixed;
+    inset-inline: 1rem;
+    width: auto;
+    max-width: none;
+  }
+}
+
+[data-overdue="true"] {
+  border-color: var(--error);
+  background-color: var(--error-soft);
 }
