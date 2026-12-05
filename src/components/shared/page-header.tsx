@@ -1,3 +1,4 @@
+import { Info } from "lucide-react";
 import type { ReactNode } from "react";
 import { BidiText } from "@/components/shared/bidi-text";
 
@@ -27,23 +28,29 @@ export function PageHeader({
       className={
         inlineAction
           ? "grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1"
-          : "flex min-w-0 flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"
+          : "flex min-w-0 flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"
       }
     >
-      <div className={inlineAction ? "contents" : "min-w-0"}>
+      <div className="flex min-w-0 items-center gap-1">
         <h1
           title={title}
-          className={`min-w-0 font-display font-semibold tracking-[-0.03em] text-text-primary ${compact ? "truncate text-xl sm:text-2xl" : "text-3xl sm:text-4xl"}`}
+          className={`min-w-0 font-display font-semibold tracking-[-0.03em] text-text-primary ${compact ? "line-clamp-2 text-xl [overflow-wrap:anywhere] sm:text-2xl" : "text-3xl sm:text-4xl"}`}
         >
           <BidiText className="block">{title}</BidiText>
         </h1>
         {description ? (
-          <p
-            className={`${inlineAction ? "col-span-2 row-start-2" : "mt-1"} ${compact ? "truncate" : "max-w-2xl"} text-sm leading-6 text-text-secondary`}
-            title={description}
-          >
-            <BidiText className="block">{description}</BidiText>
-          </p>
+          <details className="header-help relative inline-block">
+            <summary
+              aria-label={`About ${title}`}
+              title={description}
+              className="grid size-8 cursor-pointer list-none place-items-center rounded-full text-text-tertiary hover:bg-surface-muted"
+            >
+              <Info size={15} />
+            </summary>
+            <p className="absolute left-0 z-30 w-56 max-w-[70vw] rounded-lg border border-border bg-surface p-3 text-sm shadow-lg">
+              {description}
+            </p>
+          </details>
         ) : null}
       </div>
       {action ? (
