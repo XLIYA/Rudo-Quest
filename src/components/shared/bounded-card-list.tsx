@@ -42,6 +42,8 @@ export function BoundedCardList({
         "min-h-0",
         "min-w-0",
         "flex-1",
+        "grid-cols-1",
+        "pb-1",
         "auto-rows-max",
         "content-start",
         "gap-3",
