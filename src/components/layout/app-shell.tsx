@@ -32,6 +32,7 @@ import { BidiText } from "@/components/shared/bidi-text";
 import { AppToast } from "@/components/ui/app-toast";
 import { AppAvatar } from "@/components/ui/app-avatar";
 import { AppStateLogo } from "@/components/ui/app-empty-state";
+import { AppButton } from "@/components/ui/app-button";
 import { AppIconButton } from "@/components/ui/app-icon-button";
 import { useOnline } from "@/hooks/use-online";
 import { apiGet, apiMutation, normalizeApiClientError } from "@/lib/api/client";
@@ -335,7 +336,7 @@ export function AppShell({
       )}
     >
       <OfflineStatusToast />
-      <header className="relative z-50 col-span-full flex min-w-0 items-center justify-between gap-3 border-b-2 border-border bg-surface ps-[calc(0.75rem+env(safe-area-inset-left))] pe-[calc(0.75rem+env(safe-area-inset-right))] pt-[env(safe-area-inset-top)] sm:ps-5 sm:pe-5 md:pb-2">
+      <header className="relative z-[35] col-span-full flex min-w-0 items-center justify-between gap-3 border-b-2 border-border bg-surface ps-[calc(0.75rem+env(safe-area-inset-left))] pe-[calc(0.75rem+env(safe-area-inset-right))] pt-[env(safe-area-inset-top)] sm:ps-5 sm:pe-5">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <AppIconButton
             label={mobileSidebarOpen ? "Close task sidebar" : "Open task sidebar"}
@@ -370,7 +371,8 @@ export function AppShell({
         </div>
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <div ref={notificationPanelRef} className="relative">
-            <button
+            <AppButton
+              variant="plain"
               type="button"
               aria-label={
                 unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"
@@ -386,7 +388,7 @@ export function AppShell({
                   {unreadCount > 99 ? "99+" : unreadCount}
                 </span>
               ) : null}
-            </button>
+            </AppButton>
             {notificationOpen ? (
               <NotificationPreview
                 items={notificationItems}
@@ -405,7 +407,8 @@ export function AppShell({
             ) : null}
           </div>
           <div ref={accountMenuRef} className="relative">
-            <button
+            <AppButton
+              variant="plain"
               ref={accountTriggerRef}
               type="button"
               onClick={() => setAccountOpen((open) => !open)}
@@ -413,7 +416,7 @@ export function AppShell({
               aria-haspopup="menu"
               aria-controls="account-menu"
               aria-label="Open account menu"
-              className="flex min-h-11 items-center gap-2 rounded-md border-2 border-border bg-surface px-2 text-start transition-colors hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-brand sm:px-3"
+              className="flex min-h-11 items-center gap-2 rounded-md px-2 text-start transition-colors hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-brand sm:px-3"
             >
               <AppAvatar
                 name={displayedProfile?.displayName ?? "Rudo user"}
@@ -434,7 +437,7 @@ export function AppShell({
                 ) : null}
               </span>
               <ChevronDown className="hidden size-4 sm:block" aria-hidden="true" />
-            </button>
+            </AppButton>
             {accountOpen ? (
               <div
                 id="account-menu"
@@ -493,7 +496,8 @@ export function AppShell({
                     <Moon className="size-4" aria-hidden="true" />
                   </AppIconButton>
                 </div>
-                <button
+                <AppButton
+                  variant="plain"
                   type="button"
                   role="menuitem"
                   className="flex min-h-11 items-center gap-2 rounded-md px-3 py-2 text-start text-sm text-error hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-error"
@@ -501,14 +505,15 @@ export function AppShell({
                   onClick={() => signOut.mutate()}
                 >
                   <LogOut className="size-4" aria-hidden="true" /> Sign out
-                </button>
+                </AppButton>
               </div>
             ) : null}
           </div>
         </div>
       </header>
       {mobileSidebarOpen ? (
-        <button
+        <AppButton
+          variant="plain"
           type="button"
           aria-label="Close task sidebar"
           className="fixed inset-0 z-30 bg-black/55 md:hidden"
@@ -521,7 +526,7 @@ export function AppShell({
         className={cn(
           "min-h-0 flex-col border-e-2 border-border bg-surface p-3 md:flex md:h-full md:overflow-hidden",
           mobileSidebarOpen
-            ? "fixed inset-y-0 start-0 z-40 flex w-[min(21rem,88vw)] overflow-y-auto ps-[calc(0.75rem+env(safe-area-inset-left))] pe-[calc(0.75rem+env(safe-area-inset-right))] pt-[calc(3.25rem+env(safe-area-inset-top)+0.75rem)] pb-[calc(4.75rem+env(safe-area-inset-bottom)+0.75rem)] shadow-[var(--shadow-overlay)] md:static md:inset-auto md:w-auto md:ps-3 md:pe-3 md:pt-3 md:pb-3 md:shadow-none"
+            ? "fixed inset-y-0 start-0 z-[32] flex w-[min(21rem,88vw)] overflow-y-auto ps-[calc(0.75rem+env(safe-area-inset-left))] pe-[calc(0.75rem+env(safe-area-inset-right))] pt-[calc(3.25rem+env(safe-area-inset-top)+0.75rem)] pb-[calc(4.75rem+env(safe-area-inset-bottom)+0.75rem)] shadow-[var(--shadow-overlay)] md:static md:inset-auto md:w-auto md:ps-3 md:pe-3 md:pt-3 md:pb-3 md:shadow-none"
             : "hidden",
           collapsed && !mobileSidebarOpen ? "md:w-[4.5rem]" : "md:w-[21rem]",
         )}
@@ -599,13 +604,14 @@ export function AppShell({
                     Assigned tasks could not be loaded.
                   </p>
                   <div className="ms-auto">
-                    <button
+                    <AppButton
+                      variant="plain"
                       type="button"
                       className="min-h-11 text-xs font-semibold text-error underline"
                       onClick={() => void assignedTasks.refetch()}
                     >
                       Try again
-                    </button>
+                    </AppButton>
                   </div>
                 </div>
               ) : null}
