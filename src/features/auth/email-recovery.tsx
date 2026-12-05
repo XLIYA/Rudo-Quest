@@ -53,20 +53,22 @@ export function EmailRecoveryActions({ initialKind }: { initialKind?: RecoveryKi
   return (
     <div className="mt-5 grid gap-3 border-t border-border pt-4">
       <div className="flex flex-col items-start text-sm">
-        <button
+        <AppButton
+          variant="plain"
           type="button"
           className="inline-flex min-h-9 items-center font-semibold text-brand hover:underline"
           onClick={() => setKind(kind === "verification" ? null : "verification")}
         >
           Resend verification email
-        </button>
-        <button
+        </AppButton>
+        <AppButton
+          variant="plain"
           type="button"
           className="inline-flex min-h-9 items-center font-semibold text-brand hover:underline"
           onClick={() => setKind(kind === "password" ? null : "password")}
         >
           Forgot password?
-        </button>
+        </AppButton>
       </div>
       {kind ? (
         <form className="grid gap-3" onSubmit={submit}>
