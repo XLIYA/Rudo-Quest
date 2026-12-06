@@ -1,5 +1,6 @@
 "use client";
 
+import { AppButton } from "@/components/ui/app-button";
 import { Bell, Check, CheckCheck, GitPullRequest, UserPlus } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
@@ -92,13 +93,14 @@ export function NotificationPreview({
             Notifications could not be loaded.
           </p>
           <div className="ms-auto">
-            <button
+            <AppButton
+              variant="plain"
               type="button"
               onClick={onRetry}
               className="min-h-11 text-xs font-bold text-brand underline"
             >
               Try again
-            </button>
+            </AppButton>
           </div>
         </div>
       ) : items.length ? (
