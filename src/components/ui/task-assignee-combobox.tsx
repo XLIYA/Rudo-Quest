@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiGet } from "@/lib/api/client";
 import type { ProfileSummary } from "@/types/domain";
+import { AppButton } from "./app-button";
 import { AppCombobox } from "./app-combobox";
 
 export type TaskAssigneeComboboxProps = {
@@ -76,9 +77,10 @@ export function TaskAssigneeCombobox({
         disabled={disabled}
       />
       {value ? (
-        <button
-          type="button"
-          className="min-h-11 rounded-md border border-border px-3 text-left text-xs text-text-secondary hover:bg-surface-muted"
+        <AppButton
+          variant="secondary"
+          size="sm"
+          className="justify-start"
           onClick={() => {
             setSearch("");
             onChange(null);
@@ -86,7 +88,7 @@ export function TaskAssigneeCombobox({
           disabled={disabled}
         >
           Clear assignee
-        </button>
+        </AppButton>
       ) : (
         <span className="text-xs text-text-tertiary">
           Leave unassigned or choose an active project member.
