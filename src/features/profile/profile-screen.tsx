@@ -1,7 +1,7 @@
 "use client";
 
 import { addDays, format, parseISO } from "date-fns";
-import { Activity, BellRing, Clock3, Link2, Upload, UserRound } from "lucide-react";
+import { Activity, BellRing, Clock3, Link2, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useTheme } from "next-themes";
 import {
@@ -10,11 +10,12 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { ActivityHeatmap } from "@/components/shared/activity-heatmap";
 import { ActivityFeedItem } from "@/components/shared/activity-feed-item";
 import { PageHeader } from "@/components/shared/page-header";
 import { AppAvatar } from "@/components/ui/app-avatar";
+import { AppFileButton } from "@/components/ui/app-file-button";
 import { AppButton } from "@/components/ui/app-button";
 import { AppCheckbox } from "@/components/ui/app-checkbox";
 import { AppEmptyState, AppStateLogo } from "@/components/ui/app-empty-state";
@@ -34,7 +35,8 @@ import {
   unsubscribeCurrentBrowserFromPush,
   type PushBrowserState,
 } from "@/lib/pwa/push";
-import { cn } from "@/lib/utils/cn";
+import { AppPanel } from "@/components/ui/app-panel";
+import { BoundedCardList } from "@/components/shared/bounded-card-list";
 import { getDateInTimeZone, getMondayWeekStart } from "@/lib/utils/dates";
 import type { ActivityPageDto, ProfileDto, ThemePreference } from "@/types/domain";
 import { cropProfileImage, uploadProfileAsset } from "./profile-assets";
@@ -268,7 +270,7 @@ export function ProfileScreen() {
         disabled={!online}
         className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-12"
       >
-        <ProfileCard
+        <AppPanel
           title="Explorer"
           description="Your collaborator-facing identity."
           icon={<UserRound className="size-4" />}
@@ -281,7 +283,9 @@ export function ProfileScreen() {
               className="size-20 border-4 border-surface-muted text-xl"
             />
             <div className="min-w-0">
-              <p className="truncate text-xl font-semibold">{current.displayName}</p>
+              <p dir="auto" className="truncate text-start text-xl font-semibold">
+                {current.displayName}
+              </p>
               <p className="truncate font-mono text-xs text-text-secondary">
                 @{current.handle}
               </p>
@@ -289,21 +293,19 @@ export function ProfileScreen() {
             </div>
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <label className="relative inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-md border border-border px-3 text-xs font-semibold transition-colors hover:border-border-strong hover:bg-surface-muted focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-brand">
-              <Upload className="size-4" aria-hidden="true" /> Change avatar
-              <input
-                className="absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
-                type="file"
-                aria-label="Choose avatar image"
-                accept="image/jpeg,image/png,image/webp"
-                disabled={upload.isPending}
-                onChange={(event) => {
-                  const file = event.currentTarget.files?.[0];
-                  event.currentTarget.value = "";
-                  void handleAvatar(file);
-                }}
-              />
-            </label>
+            <AppFileButton
+              label="Choose avatar image"
+              className="px-2"
+              accept="image/jpeg,image/png,image/webp"
+              disabled={upload.isPending}
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = "";
+                void handleAvatar(file);
+              }}
+            >
+              Change avatar
+            </AppFileButton>
             <AppButton
               variant="ghost"
               className="px-2 text-xs"
@@ -313,9 +315,9 @@ export function ProfileScreen() {
               Remove
             </AppButton>
           </div>
-        </ProfileCard>
+        </AppPanel>
 
-        <ProfileCard
+        <AppPanel
           title="Identity"
           description="Used in collaborator search and project activity."
           icon={<UserRound className="size-4" />}
@@ -342,9 +344,9 @@ export function ProfileScreen() {
           >
             Save identity
           </AppButton>
-        </ProfileCard>
+        </AppPanel>
 
-        <ProfileCard
+        <AppPanel
           title="Schedule"
           description="Theme, timezone, reminders, and quiet hours."
           icon={<Clock3 className="size-4" />}
@@ -396,9 +398,9 @@ export function ProfileScreen() {
           >
             Save schedule
           </AppButton>
-        </ProfileCard>
+        </AppPanel>
 
-        <ProfileCard
+        <AppPanel
           title="Notifications"
           description={pushStatusText(current, pushState)}
           icon={<BellRing className="size-4" />}
@@ -451,9 +453,9 @@ export function ProfileScreen() {
           >
             Open notification center
           </Link>
-        </ProfileCard>
+        </AppPanel>
 
-        <ProfileCard
+        <AppPanel
           title="Completion rhythm"
           description={
             heatmap.data
@@ -473,9 +475,9 @@ export function ProfileScreen() {
               Completion history could not be loaded right now.
             </p>
           ) : null}
-        </ProfileCard>
+        </AppPanel>
 
-        <ProfileCard
+        <AppPanel
           title="Account links"
           description="Security and project integrations."
           icon={<Link2 className="size-4" />}
@@ -497,9 +499,9 @@ export function ProfileScreen() {
               <Link href="/projects">Manage project integrations</Link>
             </AppButton>
           </div>
-        </ProfileCard>
+        </AppPanel>
 
-        <ProfileCard
+        <AppPanel
           title="Recent activity"
           description="Your latest task and collaboration events."
           icon={<Activity className="size-4" />}
@@ -507,11 +509,11 @@ export function ProfileScreen() {
         >
           {activity.isLoading ? <AppSkeleton className="h-36" /> : null}
           {activityItems.length ? (
-            <div className="grid max-h-72 gap-1 overflow-y-auto pr-1">
-              {activityItems.slice(0, 20).map((event) => (
-                <ActivityFeedItem key={event.id} event={event} todayDate={currentDate} />
+            <BoundedCardList label="Recent activity" className="max-h-96">
+              {activityItems.map((event) => (
+                <ActivityFeedItem key={event.id} event={event} />
               ))}
-            </div>
+            </BoundedCardList>
           ) : null}
           {!activity.isLoading && !activityItems.length ? (
             <AppEmptyState
@@ -526,42 +528,9 @@ export function ProfileScreen() {
             pendingLabel="Loading older activity…"
             onNext={() => void activity.fetchNextPage()}
           />
-        </ProfileCard>
+        </AppPanel>
       </fieldset>
     </main>
-  );
-}
-
-function ProfileCard({
-  title,
-  description,
-  icon,
-  className,
-  children,
-}: {
-  title: string;
-  description?: string;
-  icon: ReactNode;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <section
-      className={cn("app-card grid h-full content-start gap-4 p-4 md:p-5", className)}
-    >
-      <header className="flex items-start gap-3">
-        <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-surface-muted text-text-secondary">
-          {icon}
-        </span>
-        <div className="min-w-0">
-          <h2 className="font-semibold">{title}</h2>
-          {description ? (
-            <p className="mt-0.5 text-xs leading-5 text-text-secondary">{description}</p>
-          ) : null}
-        </div>
-      </header>
-      {children}
-    </section>
   );
 }
 
