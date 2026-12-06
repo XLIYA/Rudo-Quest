@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { ActivityEventDto } from "@/types/domain";
 import { ActivityFeedItem } from "./activity-feed-item";
@@ -25,6 +25,34 @@ const taskEvent = {
 } satisfies ActivityEventDto;
 
 describe("ActivityFeedItem", () => {
+  it("expands creation snapshots as readable fields without raw JSON", () => {
+    const title = "A".repeat(220);
+    const { container } = render(
+      <ActivityFeedItem
+        compact
+        event={{
+          ...taskEvent,
+          eventType: "TASK_CREATED",
+          label: "created a task",
+          metadata: {
+            entityType: "task",
+            before: null,
+            after: { title, status: "TODO", assigneeId: null },
+          },
+        }}
+      />,
+    );
+    const trigger = screen.getByRole("button", { name: /created a task/ });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText(title)).not.toBeInTheDocument();
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText(title)).toBeVisible();
+    expect(screen.getByText("TODO")).toBeVisible();
+    expect(container.textContent).not.toContain('{"title":');
+    fireEvent.click(trigger);
+    expect(screen.queryByText(title)).not.toBeInTheDocument();
+  });
   it("names and links an active task to its dated weekly detail", () => {
     render(<ActivityFeedItem event={taskEvent} todayDate="2026-08-08" />);
 
