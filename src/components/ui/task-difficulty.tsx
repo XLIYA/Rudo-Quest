@@ -51,20 +51,23 @@ export function TaskDifficultyPicker({
 }) {
   const name = useId();
   return (
-    <fieldset disabled={disabled} className="grid gap-2">
+    <fieldset disabled={disabled} className="grid min-w-0 grid-cols-1 gap-2">
       <legend className="mb-2 text-sm font-medium">
         Difficulty{" "}
         <span className="font-normal text-text-secondary">· {labels[value - 1]}</span>
       </legend>
-      <div className="grid grid-cols-5 gap-1.5">
+      <div
+        dir="ltr"
+        className="grid grid-cols-[repeat(5,minmax(0,2.75rem))] gap-1.5 pb-1"
+      >
         {labels.map((label, index) => (
           <label
             key={label}
             className={cn(
-              "relative flex min-h-11 cursor-pointer items-center justify-center rounded-lg border text-sm transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-brand",
+              "relative flex aspect-square w-full cursor-pointer items-center justify-center rounded-md border-2 text-sm font-bold shadow-[0_3px_0_var(--ink)] transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-brand",
               value === index + 1
-                ? "border-brand bg-brand-soft text-brand"
-                : "border-border bg-surface text-text-secondary",
+                ? "border-brand-hover bg-brand text-quest-contrast"
+                : "border-border-strong bg-surface text-text-secondary hover:border-brand",
               disabled && "cursor-default opacity-60",
             )}
           >
