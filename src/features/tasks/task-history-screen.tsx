@@ -1,19 +1,18 @@
 "use client";
 
-import { Archive, CalendarClock, CheckCircle2, Play, RotateCcw } from "lucide-react";
-import { format, parseISO } from "date-fns";
+import { CheckCircle2, Play, RotateCcw } from "lucide-react";
+import { parseISO } from "date-fns";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Route } from "next";
 import { PageHeader } from "@/components/shared/page-header";
-import { BidiText } from "@/components/shared/bidi-text";
 import { AppButton } from "@/components/ui/app-button";
 import { AppEmptyState } from "@/components/ui/app-empty-state";
 import { AppPagination } from "@/components/ui/app-pagination";
 import { AppSkeleton } from "@/components/ui/app-skeleton";
 import { TaskDetailSheet } from "@/components/ui/task-detail-sheet";
-import { TaskClassification } from "@/components/ui/task-classification";
+import { TaskSummary } from "@/components/ui/task-summary";
 import { useOnline } from "@/hooks/use-online";
 import { apiGet } from "@/lib/api/client";
 import { queryKeys } from "@/lib/api/query-keys";
@@ -83,7 +82,8 @@ export function TaskHistoryScreen({
         className="grid grid-cols-2 rounded-lg border border-border bg-surface-muted p-1"
       >
         {(["missed", "archived"] as const).map((option) => (
-          <button
+          <AppButton
+            variant="plain"
             key={option}
             type="button"
             role="tab"
@@ -92,7 +92,7 @@ export function TaskHistoryScreen({
             className={`min-h-11 rounded-md px-4 text-sm font-semibold capitalize transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${view === option ? "bg-surface text-brand shadow-[var(--shadow-surface)]" : "text-text-secondary hover:text-text-primary"}`}
           >
             {option === "missed" ? "Missed" : "Archived"}
-          </button>
+          </AppButton>
         ))}
       </div>
 
@@ -153,7 +153,7 @@ export function TaskHistoryScreen({
         conflict={false}
         onOpenChange={(open) => !open && closeTask()}
         onOpenRelatedTask={openTask}
-        onAction={(task, action) => selectedMutation.mutate({ task, action })}
+        onAction={(task, action, body) => selectedMutation.mutate({ task, action, body })}
         onArchive={(task) => selectedMutation.mutate({ task, action: "archive" })}
         onSave={async (task, values) => {
           await selectedMutation.mutateAsync({ task, action: "update", body: values });
@@ -183,38 +183,8 @@ function HistoryTaskRow({
   const disabled = !online || mutation.isPending;
 
   return (
-    <article
-      className={`grid gap-3 rounded-lg border border-border bg-surface p-4 shadow-[var(--shadow-surface)] sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center ${view === "archived" ? "opacity-80" : ""}`}
-    >
-      <button
-        type="button"
-        onClick={() => onOpen(task)}
-        className="min-h-11 min-w-0 rounded-md text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-      >
-        <BidiText className="block break-words font-semibold">{task.title}</BidiText>
-        <TaskClassification
-          taskType={task.taskType}
-          priority={task.priority}
-          className="mt-2"
-        />
-        <span className="mt-1 flex flex-wrap items-center gap-2 text-xs text-text-secondary">
-          {view === "missed" ? (
-            <>
-              <CalendarClock className="size-3.5" aria-hidden="true" />
-              Scheduled {format(parseISO(task.scheduledDate), "MMM d, yyyy")}
-            </>
-          ) : (
-            <>
-              <Archive className="size-3.5" aria-hidden="true" />
-              Archived {task.archivedAt ? new Date(task.archivedAt).toLocaleString() : ""}
-            </>
-          )}
-          <span>·</span>
-          <span>{task.project?.title ?? "Personal"}</span>
-          <span>·</span>
-          <span>{task.status.replace("_", " ")}</span>
-        </span>
-      </button>
+    <article className="grid min-w-0 grid-cols-1 items-center gap-3 xl:grid-cols-[minmax(0,1fr)_auto]">
+      <TaskSummary task={task} kind={view} showProject onOpen={onOpen} />
       <div className="flex flex-wrap items-center gap-2 sm:justify-end">
         {view === "missed" && task.status === "TODO" ? (
           <AppButton
@@ -225,13 +195,27 @@ function HistoryTaskRow({
             <Play className="size-4" aria-hidden="true" /> Start
           </AppButton>
         ) : null}
-        {view === "missed" ? (
+        {view === "missed" &&
+        (!task.projectId ||
+          task.status !== "PENDING_REVIEW" ||
+          task.permissions.canApprove) ? (
           <AppButton
             variant="secondary"
             disabled={disabled || !task.permissions.canTransition}
-            onClick={() => mutation.mutate({ task, action: "complete" })}
+            onClick={() =>
+              mutation.mutate({
+                task,
+                action:
+                  task.projectId && task.status !== "PENDING_REVIEW"
+                    ? "pending_review"
+                    : "complete",
+              })
+            }
           >
-            <CheckCircle2 className="size-4" aria-hidden="true" /> Complete
+            <CheckCircle2 className="size-4" aria-hidden="true" />{" "}
+            {task.projectId && task.status !== "PENDING_REVIEW"
+              ? "Submit for review"
+              : "Complete"}
           </AppButton>
         ) : null}
         {view === "archived" && task.permissions.canArchive ? (
