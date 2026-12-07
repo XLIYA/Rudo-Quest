@@ -6,17 +6,12 @@ import { useState, type FormEvent } from "react";
 import { useCreateTask } from "@/features/tasks/task-hooks";
 import { getMondayWeekStart } from "@/lib/utils/dates";
 import type { TaskDto, TaskPriority, TaskType } from "@/types/domain";
+import { TaskPlanFields } from "./task-plan-fields";
 import { AppButton } from "./app-button";
-import { AppDatePicker } from "./app-date-picker";
 import { AppInput } from "./app-input";
-import { AppSelect } from "./app-select";
 import { AppDialog } from "./app-dialog";
 import { AppTextarea } from "./app-textarea";
-import { AppTimePicker } from "./app-time-picker";
 import { TaskAssigneeCombobox } from "./task-assignee-combobox";
-import { taskPriorityOptions, taskTypeOptions } from "./task-classification";
-
-import { TaskDifficultyPicker } from "./task-difficulty";
 
 export type TaskCreateSheetProps = {
   open: boolean;
@@ -44,6 +39,7 @@ export function TaskCreateSheet({
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [scheduledDate, setScheduledDate] = useState(initialScheduledDate);
+  const [deadline, setDeadline] = useState("");
   const [scheduledTime, setScheduledTime] = useState<string | null>(null);
   const [assigneeId, setAssigneeId] = useState<string | null>(null);
   const [taskType, setTaskType] = useState<TaskType>("TASK");
@@ -62,6 +58,7 @@ export function TaskCreateSheet({
         scheduledDate,
         scheduledTime,
         scheduledTimeZone: project.timeZone,
+        deadlineAt: deadline ? new Date(deadline).toISOString() : null,
         projectId: project.id,
         assigneeId,
         taskType,
@@ -106,39 +103,22 @@ export function TaskCreateSheet({
             onChange={(value) => setAssigneeId(value)}
             disabled={offline || createTask.isPending}
           />
-          <AppSelect
-            label="Type"
-            value={taskType}
-            onValueChange={(value) => setTaskType(value as TaskType)}
-            options={taskTypeOptions}
+          <TaskPlanFields
             disabled={offline || createTask.isPending}
-          />
-          <AppSelect
-            label="Priority"
-            value={priority}
-            onValueChange={(value) => setPriority(value as TaskPriority)}
-            options={taskPriorityOptions}
-            disabled={offline || createTask.isPending}
-          />
-          <TaskDifficultyPicker
-            value={difficulty}
-            onChange={setDifficulty}
-            disabled={offline || createTask.isPending}
-          />
-          <AppDatePicker
-            label="Scheduled date"
-            value={scheduledDate}
-            onValueChange={(value) => setScheduledDate(value)}
-            disabled={offline || createTask.isPending}
-            required
-          />
-          <AppTimePicker
-            label="Scheduled time"
-            value={scheduledTime}
-            onValueChange={setScheduledTime}
-            allowEmpty
-            emptyLabel="Any time"
-            disabled={offline || createTask.isPending}
+            {...{
+              taskType,
+              priority,
+              difficulty,
+              deadline,
+              scheduledDate,
+              scheduledTime,
+              setTaskType,
+              setPriority,
+              setDifficulty,
+              setDeadline,
+              setScheduledDate,
+              setScheduledTime,
+            }}
           />
         </div>
         <div className="flex justify-end border-t border-border pt-4">
