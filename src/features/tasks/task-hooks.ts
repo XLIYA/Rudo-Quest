@@ -60,6 +60,7 @@ export function useCreateTask(weekStart: string) {
       priority?: TaskPriority;
       difficulty?: number;
       parentTaskId?: string | null;
+      deadlineAt?: string | null;
       scheduledTime?: string | null;
     }) => apiMutation<TaskDto>("post", "/api/tasks", body),
     onMutate: async (body) => {
@@ -99,6 +100,7 @@ export function useCreateTask(weekStart: string) {
         status: "TODO",
         previousStatus: null,
         scheduledDate: body.scheduledDate,
+        deadlineAt: body.deadlineAt ?? null,
         scheduledTime: body.scheduledTime ?? null,
         scheduledTimeZone: body.scheduledTimeZone,
         completedAt: null,
@@ -130,6 +132,8 @@ export function useCreateTask(weekStart: string) {
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.assignedTasks });
       void queryClient.invalidateQueries({ queryKey: queryKeys.tasksWeek(weekStart) });
+      for (const key of ["activity", "executive", "project", "projects"])
+        void queryClient.invalidateQueries({ queryKey: [key] });
       void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       void queryClient.invalidateQueries({ queryKey: ["task-history"] });
       void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
@@ -173,6 +177,8 @@ export function useTaskMutation(weekStart: string) {
       if (input.action === "move" || input.action === "pending_review") {
         return apiMutation<TaskDto>("post", `/api/tasks/${input.task.id}/move`, {
           version: input.task.version,
+          beforeId: input.body?.beforeId,
+          reason: input.body?.reason,
           status:
             input.action === "pending_review" ? "PENDING_REVIEW" : input.body?.status,
         });
@@ -200,12 +206,36 @@ export function useTaskMutation(weekStart: string) {
       if (input.action !== "archive") {
         queryClient.setQueriesData<TaskDto[]>(
           { queryKey: queryKeys.tasksWeek(weekStart) },
-          (current) =>
-            current?.map((task) =>
+          (current) => {
+            if (!current) return current;
+            const updated = current.map((task) =>
               task.id === input.task.id
                 ? optimisticTask(task, input.action, input.body)
                 : task,
-            ),
+            );
+            if (input.action !== "move" || input.body?.beforeId === undefined)
+              return updated;
+            const peers = updated
+              .filter(
+                (task) =>
+                  task.id !== input.task.id &&
+                  task.projectId === input.task.projectId &&
+                  task.status === input.body?.status,
+              )
+              .sort(
+                (a, b) =>
+                  (a.position ?? 0) - (b.position ?? 0) ||
+                  a.createdAt.localeCompare(b.createdAt) ||
+                  a.id.localeCompare(b.id),
+              );
+            const anchor = peers.findIndex((t) => t.id === input.body?.beforeId);
+            const ids = peers.map((t) => t.id);
+            ids.splice(anchor < 0 ? ids.length : anchor, 0, input.task.id);
+            const ranks = new Map(ids.map((id, i) => [id, (i + 1) * 1024]));
+            return updated.map((task) =>
+              ranks.has(task.id) ? { ...task, position: ranks.get(task.id) } : task,
+            );
+          },
         );
         queryClient.setQueryData<TaskDto>(
           queryKeys.task(input.task.id),
@@ -271,6 +301,8 @@ export function useTaskMutation(weekStart: string) {
       void queryClient.invalidateQueries({
         queryKey: ["task-activity", input.task.id],
       });
+      for (const key of ["activity", "executive", "project", "projects"])
+        void queryClient.invalidateQueries({ queryKey: [key] });
       void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       void queryClient.invalidateQueries({ queryKey: ["task-history"] });
       if (input.task.parentTaskId) {
