@@ -20,7 +20,14 @@ export function useTaskAttachments(taskId: string, enabled: boolean) {
 function useInvalidateAttachments(taskId: string) {
   const queryClient = useQueryClient();
   return () =>
-    queryClient.invalidateQueries({ queryKey: queryKeys.taskAttachments(taskId) });
+    Promise.all(
+      [
+        queryKeys.taskAttachments(taskId),
+        ["activity"],
+        ["executive"],
+        ["task-activity", taskId],
+      ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+    );
 }
 
 export function useCreateTaskLinkAttachment(taskId: string) {
@@ -95,7 +102,14 @@ export function useDeleteTaskAttachment(taskId: string) {
       queryClient.setQueryData(queryKeys.taskAttachments(taskId), context?.previous);
       AppToast(normalizeApiClientError(error).message, "error");
     },
-    onSettled: () =>
-      void queryClient.invalidateQueries({ queryKey: queryKeys.taskAttachments(taskId) }),
+    onSettled: () => {
+      for (const queryKey of [
+        queryKeys.taskAttachments(taskId),
+        ["activity"],
+        ["executive"],
+        ["task-activity", taskId],
+      ])
+        void queryClient.invalidateQueries({ queryKey });
+    },
   });
 }
