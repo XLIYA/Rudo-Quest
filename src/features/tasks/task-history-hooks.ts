@@ -112,7 +112,8 @@ export function useRestoreTask({ weekStart }: { weekStart: string }) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.assignedTasks });
       void queryClient.invalidateQueries({ queryKey: queryKeys.taskHistory("archived") });
       void queryClient.invalidateQueries({ queryKey: queryKeys.tasksWeek(weekStart) });
-      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      for (const key of ["dashboard", "executive"])
+        void queryClient.invalidateQueries({ queryKey: [key] });
       void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
       if (task.projectId) {
         void queryClient.invalidateQueries({
