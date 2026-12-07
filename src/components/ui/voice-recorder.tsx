@@ -1,0 +1,165 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { AppButton } from "./app-button";
+const formats = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4"];
+/** Purpose: Record speech and release microphone resources when finished. Inputs: File upload handler and disabled state. Output: Recording, preview and retry controls. Side effects: Requests microphone access only after a click. */
+export function VoiceRecorder({
+  onUpload,
+  disabled,
+}: {
+  onUpload: (file: File) => Promise<unknown>;
+  disabled: boolean;
+}) {
+  const recorder = useRef<MediaRecorder | null>(null),
+    alive = useRef(false),
+    requesting = useRef(false);
+  const [state, setState] = useState<"idle" | "starting" | "recording">("idle"),
+    [message, setMessage] = useState(""),
+    [clip, setClip] = useState<File | null>(null);
+  const previewRef = useRef<HTMLAudioElement>(null);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      const r = recorder.current;
+      if (r && r.state !== "inactive") r.stop();
+      r?.stream.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
+  useEffect(() => {
+    if (!clip) return;
+    const url = URL.createObjectURL(clip);
+    if (previewRef.current) previewRef.current.src = url;
+    return () => URL.revokeObjectURL(url);
+  }, [clip]);
+  async function start() {
+    if (requesting.current || recorder.current?.state === "recording") return;
+    if (typeof MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      setMessage("Recording is unavailable in this browser. Choose an audio file.");
+      return;
+    }
+    const mime = formats.find((type) => MediaRecorder.isTypeSupported(type));
+    if (!mime) {
+      setMessage("Choose an audio file. This browser cannot record a supported format.");
+      return;
+    }
+    requesting.current = true;
+    setState("starting");
+    setMessage("");
+    let stream: MediaStream | undefined;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!alive.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      const r = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 32000 });
+      recorder.current = r;
+      const parts: Blob[] = [];
+      let bytes = 0,
+        failed = false;
+      r.ondataavailable = (e) => {
+        if (!e.data.size) return;
+        bytes += e.data.size;
+        if (bytes > 10 * 1024 * 1024) {
+          failed = true;
+          if (r.state !== "inactive") r.stop();
+          return;
+        }
+        parts.push(e.data);
+      };
+      r.onerror = () => {
+        failed = true;
+        if (r.state !== "inactive") r.stop();
+        r.stream.getTracks().forEach((t) => t.stop());
+      };
+      r.onstop = () => {
+        r.stream.getTracks().forEach((t) => t.stop());
+        recorder.current = null;
+        if (!alive.current) return;
+        setState("idle");
+        if (failed || !parts.length) {
+          setMessage("Recording could not be saved. Try a shorter clip.");
+          return;
+        }
+        const type = mime.split(";")[0]!,
+          ext = type === "audio/mp4" ? "m4a" : type.split("/")[1];
+        setClip(
+          new File(
+            parts,
+            `Voice-${new Date().toISOString().replaceAll(":", "-")}.${ext}`,
+            { type },
+          ),
+        );
+      };
+      r.start(500);
+      setState("recording");
+    } catch {
+      stream?.getTracks().forEach((t) => t.stop());
+      if (alive.current) {
+        setMessage("Microphone unavailable. Check permission or choose an audio file.");
+        setState("idle");
+      }
+    } finally {
+      requesting.current = false;
+    }
+  }
+  return (
+    <div className="grid min-w-0 gap-2">
+      <div className="flex flex-wrap gap-2">
+        {state === "recording" ? (
+          <AppButton onClick={() => recorder.current?.stop()}>Stop recording</AppButton>
+        ) : (
+          <AppButton
+            size="sm"
+            variant="secondary"
+            disabled={disabled || state === "starting"}
+            onClick={() => void start()}
+          >
+            {state === "starting" ? "Opening microphone…" : "Record voice"}
+          </AppButton>
+        )}
+        {clip && (
+          <>
+            <AppButton
+              size="sm"
+              disabled={disabled}
+              onClick={async () => {
+                try {
+                  await onUpload(clip);
+                  setClip(null);
+                  setMessage("Voice attached.");
+                } catch {
+                  setMessage("Upload failed. Your recording is ready to retry.");
+                }
+              }}
+            >
+              Attach recording
+            </AppButton>
+            <AppButton
+              variant="ghost"
+              size="sm"
+              disabled={disabled}
+              onClick={() => setClip(null)}
+            >
+              Discard recording
+            </AppButton>
+          </>
+        )}
+      </div>
+      {clip && (
+        <audio
+          aria-label="Recording preview"
+          controls
+          ref={previewRef}
+          className="max-w-full"
+        />
+      )}
+      {message && (
+        <p role="status" className="text-sm">
+          {message}
+        </p>
+      )}
+    </div>
+  );
+}
