@@ -1,15 +1,17 @@
 "use client";
 
+import { overdue } from "@/features/projects/board-filters";
 import { TaskDifficulty } from "@/components/ui/task-difficulty";
 
 import { Clock, Play } from "lucide-react";
 import type { TaskDto } from "@/types/domain";
 import { getProjectColor } from "@/lib/theme/project-colors";
+import { AppButton } from "./app-button";
 import { AppAvatar } from "./app-avatar";
 import { AppIconButton } from "./app-icon-button";
 import { TaskCheckbox } from "./task-checkbox";
 import { ProjectIconGlyph } from "@/features/projects/project-pickers";
-import { TaskClassification } from "./task-classification";
+import { StatusBadge, TaskClassification } from "./task-classification";
 import { BidiText } from "@/components/shared/bidi-text";
 
 export type TaskRowProps = {
@@ -33,23 +35,32 @@ export function TaskRow({
   onCompleteToggle,
   onStart,
 }: TaskRowProps) {
+  const late = overdue(task, new Date().getTime());
   const color = task.project ? getProjectColor(task.project.colorKey) : null;
   const actionsDisabled = disabled || !task.permissions.canTransition;
   return (
     <article
+      data-overdue={late || undefined}
       data-reward={task.rewardId ? "true" : undefined}
-      className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] gap-2 rounded-xl border border-border bg-surface p-3 shadow-[var(--shadow-surface)] transition-[border-color,box-shadow,transform] duration-150 hover:border-border-strong hover:shadow-[var(--shadow-raised)] motion-safe:hover:-translate-y-0.5"
+      className="neo-tile grid min-w-0 items-center self-start grid-cols-[auto_minmax(0,1fr)_auto] gap-2 p-3 shadow-[var(--shadow-surface)] transition-[border-color,box-shadow,transform] duration-150 hover:border-border-strong hover:shadow-[var(--shadow-raised)] motion-safe:hover:-translate-y-0.5"
     >
       <TaskCheckbox
         checked={task.status === "DONE"}
-        disabled={actionsDisabled}
-        label={`${task.status === "DONE" ? "Reopen" : "Complete"} ${task.title}`}
+        disabled={
+          actionsDisabled ||
+          Boolean(
+            task.projectId &&
+            task.status === "PENDING_REVIEW" &&
+            !task.permissions.canApprove,
+          )
+        }
+        label={`${task.status === "DONE" ? "Reopen" : task.projectId && task.status !== "PENDING_REVIEW" ? "Submit for review" : "Complete"} ${task.title}`}
         onChange={() => onCompleteToggle(task)}
       />
-      <button
-        type="button"
+      <AppButton
+        variant="plain"
         onClick={() => onOpen(task)}
-        className="min-h-11 min-w-0 rounded-sm text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+        className="block min-h-11 min-w-0 rounded-sm text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
       >
         <h3 className="flex items-start gap-2 text-sm font-semibold">
           {task.iconKey ? (
@@ -58,10 +69,17 @@ export function TaskRow({
               className="mt-0.5 size-4 shrink-0 text-text-secondary"
             />
           ) : null}
-          <BidiText className="line-clamp-2">{task.title}</BidiText>
+          <BidiText className="line-clamp-2 min-w-0 flex-1 text-start [overflow-wrap:anywhere]">
+            {task.title}
+          </BidiText>
         </h3>
         <div className="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-xs text-text-secondary">
           <TaskClassification taskType={task.taskType} priority={task.priority} />
+          {late && (
+            <time className="text-error" dateTime={task.deadlineAt!}>
+              Overdue · {new Date(task.deadlineAt!).toLocaleString()}
+            </time>
+          )}
           <TaskDifficulty value={task.difficulty} />
           {task.rewardId ? <span className="text-brand">Reward</span> : null}
           {task.project ? (
@@ -81,9 +99,9 @@ export function TaskRow({
               {task.scheduledTime.slice(0, 5)}
             </span>
           ) : null}
-          <span>{task.status.replace("_", " ")}</span>
+          <StatusBadge status={task.status} />
         </div>
-      </button>
+      </AppButton>
       <div className="flex shrink-0 flex-col items-center gap-1 sm:flex-row">
         {task.status === "TODO" ? (
           <AppIconButton
