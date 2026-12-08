@@ -6,6 +6,10 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { AppToast } from "@/components/ui/app-toast";
 import Link from "next/link";
 import {
+  Crown,
+  ShieldCheck,
+  Users,
+  Eye,
   GitBranch,
   Trash2,
   ExternalLink,
@@ -39,7 +43,9 @@ import type {
   ProjectSummary,
 } from "@/types/domain";
 import { useOnline } from "@/hooks/use-online";
-import { cn } from "@/lib/utils/cn";
+import { projectRoles } from "@/types/domain";
+import { projectRoleLabels, canManageRole, isProjectManager } from "@/lib/project-roles";
+import { AppPanel } from "@/components/ui/app-panel";
 
 type GitHubInstallation = {
   id: string;
@@ -63,36 +69,6 @@ type AvailableGitHubRepository = {
   htmlUrl: string;
   defaultBranch: string | null;
 };
-
-const nonOwnerRoles: Exclude<ProjectRole, "OWNER">[] = ["ADMIN", "MEMBER", "VIEWER"];
-
-/**
- * Purpose: Render a consistent project-settings section.
- * Inputs: Section title and content.
- * Output: Bordered settings section.
- * Side effects: None.
- */
-function SettingsSection({
-  title,
-  className,
-  children,
-}: {
-  title: string;
-  className?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section
-      className={cn("app-card h-full min-w-0 overflow-hidden p-4 md:p-5", className)}
-    >
-      <div className="mb-4 flex items-center gap-3 border-b border-border pb-3">
-        <span className="h-6 w-1 rounded-full bg-quest" aria-hidden="true" />
-        <h2 className="text-base font-semibold">{title}</h2>
-      </div>
-      {children}
-    </section>
-  );
-}
 
 /**
  * Purpose: Render one clearly destructive project setting.
@@ -181,9 +157,7 @@ export function ProjectSettingsScreen({
         }[]
       >(`/api/projects/${projectId}/invitations`, signal),
     enabled: Boolean(
-      projectId &&
-      !project.data?.archivedAt &&
-      (project.data?.role === "OWNER" || project.data?.role === "ADMIN"),
+      projectId && !project.data?.archivedAt && isProjectManager(project.data?.role),
     ),
   });
 
@@ -201,9 +175,7 @@ export function ProjectSettingsScreen({
     queryKey: ["github-installations"],
     queryFn: ({ signal }) =>
       apiGet<GitHubInstallation[]>(`/api/github/installations`, signal),
-    enabled:
-      githubConfigured &&
-      (project.data?.role === "OWNER" || project.data?.role === "ADMIN"),
+    enabled: githubConfigured && isProjectManager(project.data?.role),
   });
 
   const archiveProject = useMutation({
@@ -287,6 +259,7 @@ export function ProjectSettingsScreen({
       void queryClient.invalidateQueries({
         queryKey: queryKeys.projectMembers(projectId),
       });
+      void queryClient.invalidateQueries({ queryKey: ["executive"] });
       AppToast("Member role updated", "success");
     },
     onError: (error) => AppToast(normalizeApiClientError(error).message, "error"),
@@ -404,7 +377,7 @@ export function ProjectSettingsScreen({
   useEffect(() => {
     if (
       searchParams.get("connectGithub") === "1" &&
-      (project.data?.role === "OWNER" || project.data?.role === "ADMIN")
+      isProjectManager(project.data?.role)
     ) {
       setShowConnectGithub(true);
     }
@@ -420,8 +393,7 @@ export function ProjectSettingsScreen({
         signal,
       ),
     enabled: Boolean(
-      (project.data?.role === "OWNER" || project.data?.role === "ADMIN") &&
-      debouncedInviteSearch.length >= 2,
+      isProjectManager(project.data?.role) && debouncedInviteSearch.length >= 2,
     ),
   });
   const inviteOptions = useMemo(
@@ -496,8 +468,11 @@ export function ProjectSettingsScreen({
 
   const projectData = project.data;
   const isOwner = projectData.role === "OWNER";
-  const isAdmin = projectData.role === "ADMIN" || isOwner;
-  const canManageMembers = isAdmin;
+  const isAdmin = isProjectManager(projectData.role);
+  const canManageMembers = isAdmin && !projectData.archivedAt;
+  const roleOptions = projectRoles
+    .filter((role) => canManageRole(projectData.role, role))
+    .map((role) => ({ value: role, label: projectRoleLabels[role] }));
 
   return (
     <main className="app-enter mx-auto grid w-full max-w-[100rem] gap-4 p-4 sm:p-6 md:p-8">
@@ -524,9 +499,9 @@ export function ProjectSettingsScreen({
         disabled={!online || Boolean(projectData.archivedAt)}
         className="grid w-full grid-cols-1 items-stretch gap-4 lg:grid-cols-12"
       >
-        <div className="grid min-w-0 gap-4 lg:col-span-7 lg:grid-rows-[auto_auto_1fr]">
+        <div className="grid min-w-0 gap-4 lg:col-span-7 content-start">
           {isAdmin ? (
-            <SettingsSection title="Project details">
+            <AppPanel title="Project details">
               <div className="grid gap-4 lg:grid-cols-12">
                 <div className="lg:col-span-4">
                   <AppInput
@@ -588,11 +563,11 @@ export function ProjectSettingsScreen({
                   <Save className="size-4" aria-hidden="true" /> Save project
                 </AppButton>
               </div>
-            </SettingsSection>
+            </AppPanel>
           ) : null}
 
           {/* GitHub Integration */}
-          <SettingsSection title="GitHub integration">
+          <AppPanel title="GitHub integration">
             {!githubConfigured && isAdmin ? (
               <p
                 role="status"
@@ -698,11 +673,14 @@ export function ProjectSettingsScreen({
                 </AppButton>
               </div>
             )}
-          </SettingsSection>
+          </AppPanel>
 
           {/* Members */}
           {isAdmin && (
-            <SettingsSection title="Members">
+            <AppPanel
+              title="Members"
+              description="Owners and senior managers can view reports and reopen completed tasks. Only the owner can appoint managers."
+            >
               {members.isLoading ? <AppSkeleton className="h-32" /> : null}
               {members.isError ? (
                 <AppEmptyState
@@ -717,30 +695,29 @@ export function ProjectSettingsScreen({
                     const canChangeRole =
                       canManageMembers &&
                       !isCurrentUser &&
-                      member.role !== "OWNER" &&
-                      (isOwner || member.role !== "ADMIN");
-                    const canRemove =
-                      canManageMembers && !isCurrentUser && member.role !== "OWNER";
+                      canManageRole(projectData.role, member.role);
+                    const canRemove = canChangeRole;
                     return (
                       <div
                         key={member.id}
-                        className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-surface p-3"
+                        className="neo-tile grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 p-3 sm:grid-cols-[auto_minmax(0,1fr)_12rem_auto]"
                       >
                         <div className="contents">
                           <AppAvatar
                             name={member.displayName}
                             src={member.avatarUrl}
-                            className="col-start-1 row-span-2 row-start-1 shrink-0"
+                            className="col-start-1 row-span-2 row-start-1 shrink-0 sm:row-span-1"
                           />
                           <span
                             className="col-start-2 row-start-1 min-w-0 truncate text-sm font-medium"
+                            dir="auto"
                             title={member.displayName}
                           >
                             {member.displayName}
                           </span>
                         </div>
                         <div className="contents">
-                          <div className="col-start-2 row-start-2 max-w-32">
+                          <div className="col-start-2 row-start-2 min-w-0 max-w-52 sm:col-start-3 sm:row-start-1">
                             {canChangeRole ? (
                               <AppSelect
                                 label={`Role for ${member.displayName}`}
@@ -752,22 +729,17 @@ export function ProjectSettingsScreen({
                                     role: value as Exclude<ProjectRole, "OWNER">,
                                   })
                                 }
-                                options={nonOwnerRoles.map((role) => ({
-                                  value: role,
-                                  label: role,
-                                }))}
+                                options={roleOptions}
                                 disabled={changeMemberRole.isPending}
                               />
                             ) : (
-                              <span className="rounded-sm bg-surface-muted px-2 py-1 font-mono text-xs text-text-secondary">
-                                {member.role}
-                              </span>
+                              <RoleBadge role={member.role} />
                             )}
                           </div>
                           {canRemove && (
                             <AppIconButton
                               label={`Remove ${member.displayName}`}
-                              className="col-start-3 row-span-2 row-start-1 self-center"
+                              className="col-start-3 row-span-2 row-start-1 self-center sm:col-start-4 sm:row-span-1"
                               onClick={() =>
                                 setConfirmAction({
                                   type: "remove",
@@ -791,13 +763,13 @@ export function ProjectSettingsScreen({
                   description="Invite collaborators to this project."
                 />
               ) : null}
-            </SettingsSection>
+            </AppPanel>
           )}
         </div>
 
-        <div className="grid min-w-0 gap-4 lg:col-span-5 lg:grid-rows-[auto_auto_1fr]">
+        <div className="grid min-w-0 gap-4 lg:col-span-5 content-start">
           {isOwner && members.data?.length ? (
-            <SettingsSection title="Ownership transfer">
+            <AppPanel title="Ownership transfer">
               <p className="mb-3 text-sm text-text-secondary">
                 Transfer ownership to an active member. You will remain an administrator.
               </p>
@@ -832,12 +804,12 @@ export function ProjectSettingsScreen({
                   Transfer ownership
                 </AppButton>
               </div>
-            </SettingsSection>
+            </AppPanel>
           ) : null}
 
           {/* Invitations */}
           {isAdmin && (
-            <SettingsSection title="Pending invitations">
+            <AppPanel title="Pending invitations">
               <div className="mb-4 grid gap-3 rounded-md border border-border bg-surface-muted p-3 sm:grid-cols-[1fr_10rem_auto] sm:items-end">
                 <AppCombobox
                   label="Invite collaborator"
@@ -869,7 +841,7 @@ export function ProjectSettingsScreen({
                   onValueChange={(value) =>
                     setInviteRole(value as Exclude<ProjectRole, "OWNER">)
                   }
-                  options={nonOwnerRoles.map((role) => ({ value: role, label: role }))}
+                  options={roleOptions}
                   disabled={!online || invite.isPending}
                 />
                 <AppButton
@@ -904,7 +876,7 @@ export function ProjectSettingsScreen({
                             {invitation.handle}
                           </span>
                           <span className="ml-2 rounded-sm bg-warning-soft px-2 py-0.5 font-mono text-xs text-warning">
-                            {invitation.role}
+                            <RoleBadge role={invitation.role} />
                           </span>
                         </div>
                       </div>
@@ -931,11 +903,11 @@ export function ProjectSettingsScreen({
                   description="Invited users will appear here."
                 />
               ) : null}
-            </SettingsSection>
+            </AppPanel>
           )}
 
           {isOwner ? (
-            <SettingsSection title="Danger zone">
+            <AppPanel title="Danger zone">
               {projectData.archivedAt ? (
                 <AppEmptyState
                   title="Project archived"
@@ -958,7 +930,7 @@ export function ProjectSettingsScreen({
                   }
                 />
               )}
-            </SettingsSection>
+            </AppPanel>
           ) : null}
         </div>
       </fieldset>
@@ -1158,5 +1130,27 @@ export function ProjectSettingsScreen({
         }}
       />
     </main>
+  );
+}
+
+function RoleBadge({ role }: { role: ProjectRole }) {
+  const roles = {
+    OWNER: [Crown, "bg-warning-soft text-warning"],
+    SENIOR_MANAGER: [ShieldCheck, "bg-violet-soft text-violet"],
+    ADMIN: [ShieldCheck, "bg-info-soft text-info"],
+    MEMBER: [Users, "bg-success-soft text-success"],
+    VIEWER: [Eye, "bg-surface text-text-secondary"],
+  } as const;
+  const [Icon, tone] = roles[role];
+  return (
+    <span
+      className={
+        "inline-flex items-center gap-1.5 rounded-md border border-current/30 px-2 py-1 text-xs font-bold " +
+        tone
+      }
+    >
+      <Icon aria-hidden className="size-3.5" />
+      {projectRoleLabels[role]}
+    </span>
   );
 }
