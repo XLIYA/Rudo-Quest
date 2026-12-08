@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import type { Route } from "next";
 import { X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -8,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { AppAvatar } from "@/components/ui/app-avatar";
 import { AppAvatarStack } from "@/components/ui/app-avatar-stack";
+import { ProjectCard } from "./project-card";
 import { AppButton } from "@/components/ui/app-button";
 import { AppDialog } from "@/components/ui/app-dialog";
 import { AppEmptyState, AppStateLogo } from "@/components/ui/app-empty-state";
@@ -15,11 +15,12 @@ import { AppIconButton } from "@/components/ui/app-icon-button";
 import { AppInput } from "@/components/ui/app-input";
 import { AppTextarea } from "@/components/ui/app-textarea";
 import { AppTimeZoneInput } from "@/components/ui/app-time-zone-input";
+import { projectRoleLabels } from "@/lib/project-roles";
 import { AppProgress } from "@/components/ui/app-progress";
 import { AppSelect } from "@/components/ui/app-select";
 import { AppSkeleton } from "@/components/ui/app-skeleton";
 import { PageHeader } from "@/components/shared/page-header";
-import { BidiText } from "@/components/shared/bidi-text";
+
 import { apiGet } from "@/lib/api/client";
 import { queryKeys } from "@/lib/api/query-keys";
 import {
@@ -30,12 +31,8 @@ import {
   type ProjectRole,
   type ProjectSummary,
 } from "@/types/domain";
-import { getProjectColor } from "@/lib/theme/project-colors";
-import {
-  ProjectColorPicker,
-  ProjectIconGlyph,
-  ProjectIconPicker,
-} from "./project-pickers";
+
+import { ProjectColorPicker, ProjectIconPicker } from "./project-pickers";
 import { useCreateProject, useProjects } from "./project-hooks";
 import { useOnline } from "@/hooks/use-online";
 
@@ -73,7 +70,7 @@ export function ProjectsScreen() {
   }, [search]);
 
   return (
-    <main className="mx-auto grid max-w-7xl gap-5 p-5 md:p-8">
+    <main className="mx-auto grid min-w-0 grid-cols-1 max-w-7xl gap-5 p-5 md:p-8">
       <PageHeader
         title="Projects"
         description="Small shared spaces for assignment, progress, members, and one GitHub repository."
@@ -85,7 +82,7 @@ export function ProjectsScreen() {
           ) : undefined
         }
       />
-      <section className="grid gap-3 rounded-lg border border-border bg-surface p-4 md:grid-cols-[1fr_12rem_12rem]">
+      <section className="app-card grid min-w-0 grid-cols-1 gap-3 p-4 lg:grid-cols-[minmax(0,1fr)_12rem_12rem]">
         <AppInput
           label="Search"
           value={search}
@@ -97,7 +94,10 @@ export function ProjectsScreen() {
           onValueChange={setRole}
           options={[
             { value: "all", label: "All roles" },
-            ...projectRoles.map((item) => ({ value: item, label: item })),
+            ...projectRoles.map((item) => ({
+              value: item,
+              label: projectRoleLabels[item],
+            })),
           ]}
         />
         <AppSelect
@@ -143,59 +143,6 @@ export function ProjectsScreen() {
       ) : null}
       <CreateProjectDialog open={createOpen} onOpenChange={setCreateOpen} />
     </main>
-  );
-}
-
-/**
- * Purpose: Render one project card.
- * Inputs: Project summary.
- * Output: Accessible link card.
- * Side effects: None.
- */
-function ProjectCard({ project }: { project: ProjectSummary }) {
-  const color = getProjectColor(project.colorKey);
-  return (
-    <Link
-      href={`/projects/${project.id}` as Route}
-      className="rounded-lg border border-border bg-surface p-4 shadow-[var(--shadow-surface)] transition-colors hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-brand"
-    >
-      <div className="flex items-start justify-between gap-3">
-        <span
-          className="flex size-11 items-center justify-center rounded-md"
-          style={{ background: color.soft, color: color.text }}
-        >
-          <ProjectIconGlyph iconKey={project.iconKey} className="size-5" />
-        </span>
-        <span className="rounded-sm bg-surface-muted px-2 py-1 font-mono text-xs text-text-secondary">
-          {project.archivedAt ? "ARCHIVED" : project.role}
-        </span>
-      </div>
-      <h2 className="mt-4 text-lg font-semibold">
-        <BidiText>{project.title}</BidiText>
-      </h2>
-      <p className="mt-1 line-clamp-2 min-h-10 text-sm leading-5 text-text-secondary">
-        {project.description ?? "No description."}
-      </p>
-      <div className="mt-4 flex items-center justify-between gap-3">
-        <AppAvatarStack users={project.members} />
-        <span className="font-mono text-xs text-text-secondary">
-          {project.openTaskCount} open
-        </span>
-      </div>
-      <div className="mt-3 flex items-center justify-between gap-3 text-xs text-text-secondary">
-        <span>
-          {project.completedThisWeek} done · {project.weeklyCompletionPercent}% scheduled
-        </span>
-        <span>
-          {project.githubRepositoryFullName ? "GitHub connected" : "No repository"}
-        </span>
-      </div>
-      <AppProgress
-        value={project.weeklyCompletionPercent}
-        label={`${project.title} weekly completion`}
-        className="mt-2"
-      />
-    </Link>
   );
 }
 
@@ -416,7 +363,10 @@ function CreateProjectDialog({
                 onValueChange={(value) =>
                   setInviteRole(value as Exclude<ProjectRole, "OWNER">)
                 }
-                options={invitationRoles.map((role) => ({ value: role, label: role }))}
+                options={invitationRoles.map((role) => ({
+                  value: role,
+                  label: projectRoleLabels[role],
+                }))}
               />
               <AppInput
                 label="Find collaborator"
@@ -438,7 +388,8 @@ function CreateProjectDialog({
                     </p>
                   ) : null}
                   {visibleSuggestions.map((user) => (
-                    <button
+                    <AppButton
+                      variant="plain"
                       type="button"
                       key={user.id}
                       onClick={() => addInvitation(user)}
@@ -453,7 +404,7 @@ function CreateProjectDialog({
                           @{user.handle}
                         </span>
                       </span>
-                    </button>
+                    </AppButton>
                   ))}
                   {!suggestions.isLoading &&
                   !suggestions.isError &&
@@ -504,7 +455,7 @@ function CreateProjectDialog({
                       }
                       options={invitationRoles.map((role) => ({
                         value: role,
-                        label: role,
+                        label: projectRoleLabels[role],
                       }))}
                     />
                     <AppIconButton
