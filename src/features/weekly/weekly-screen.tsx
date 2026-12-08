@@ -238,7 +238,8 @@ export function WeeklyScreen() {
                 key={date}
                 className={`overflow-hidden rounded-xl border bg-surface shadow-[var(--shadow-surface)] transition-[border-color,box-shadow,transform] duration-250 ${currentDay ? "border-quest-muted shadow-[0_10px_30px_color-mix(in_srgb,var(--quest)_10%,transparent)]" : "border-border hover:-translate-y-0.5 hover:border-border-strong"}`}
               >
-                <button
+                <AppButton
+                  variant="plain"
                   type="button"
                   aria-expanded={open}
                   onClick={() => {
@@ -268,7 +269,7 @@ export function WeeklyScreen() {
                       aria-hidden="true"
                     />
                   </span>
-                </button>
+                </AppButton>
                 <div
                   className={`grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}
                   aria-hidden={!open}
@@ -288,7 +289,12 @@ export function WeeklyScreen() {
                           onCompleteToggle={(target) =>
                             mutateTask.mutate({
                               task: target,
-                              action: target.status === "DONE" ? "reopen" : "complete",
+                              action:
+                                target.status === "DONE"
+                                  ? "reopen"
+                                  : target.projectId && target.status !== "PENDING_REVIEW"
+                                    ? "pending_review"
+                                    : "complete",
                             })
                           }
                         />
@@ -364,7 +370,7 @@ export function WeeklyScreen() {
           }
           onOpenChange={(open) => !open && closeTask()}
           onOpenRelatedTask={openTask}
-          onAction={(task, action) => mutateTask.mutate({ task, action })}
+          onAction={(task, action, body) => mutateTask.mutate({ task, action, body })}
           onArchive={(task) => {
             mutateTask.mutate({ task, action: "archive" });
             closeTask();
