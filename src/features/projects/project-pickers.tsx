@@ -1,5 +1,6 @@
 "use client";
 
+import { AppButton } from "@/components/ui/app-button";
 import {
   BarChart3,
   BookOpen,
@@ -117,7 +118,8 @@ export function ProjectColorPicker({
           const color = getProjectColor(key);
           const label = `${key.charAt(0).toUpperCase()}${key.slice(1)}`;
           return (
-            <button
+            <AppButton
+              variant="plain"
               type="button"
               key={key}
               onClick={() => onChange(key)}
@@ -136,7 +138,7 @@ export function ProjectColorPicker({
                 style={{ background: color.main }}
                 aria-hidden
               />
-            </button>
+            </AppButton>
           );
         })}
       </div>
@@ -150,32 +152,45 @@ export function ProjectColorPicker({
  * Output: Button grid.
  * Side effects: Calls onChange on selection.
  */
-export function ProjectIconPicker({
-  value,
-  onChange,
-}: {
-  value: ProjectIconKey;
-  onChange: (value: ProjectIconKey) => void;
-}) {
+export function ProjectIconPicker(
+  props: { disabled?: boolean } & (
+    | {
+        clearable?: false;
+        value: ProjectIconKey;
+        onChange: (value: ProjectIconKey) => void;
+      }
+    | {
+        clearable: true;
+        value: ProjectIconKey | null;
+        onChange: (value: ProjectIconKey | null) => void;
+      }
+  ),
+) {
+  const { value } = props;
   return (
-    <fieldset className="grid gap-2">
+    <fieldset disabled={props.disabled} className="grid gap-2">
       <legend className="text-sm font-semibold">Icon</legend>
-      <div className="grid grid-cols-6 gap-2 sm:grid-cols-8">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(2.5rem,1fr))] gap-2">
         {projectIconKeys.map((key) => {
           return (
-            <button
+            <AppButton
+              variant="plain"
               type="button"
               key={key}
-              onClick={() => onChange(key)}
-              aria-label={key}
+              onClick={() =>
+                props.clearable && key === value
+                  ? props.onChange(null)
+                  : props.onChange(key)
+              }
+              aria-label={props.clearable ? key + " icon" : key}
               aria-pressed={value === key}
               className={cn(
-                "flex min-h-11 items-center justify-center rounded-md border",
+                "flex aspect-square w-full max-w-12 items-center justify-center rounded-md border-2 hover:border-brand",
                 value === key ? "border-brand bg-brand-soft text-brand" : "border-border",
               )}
             >
               <ProjectIconGlyph iconKey={key} className="size-5" />
-            </button>
+            </AppButton>
           );
         })}
       </div>
