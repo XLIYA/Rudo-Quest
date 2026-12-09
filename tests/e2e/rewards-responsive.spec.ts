@@ -240,8 +240,9 @@ test("responsive navigation, task difficulty, and atomic reward lifecycle", asyn
     await assignedProjectTask.click();
     await expect(page).toHaveURL(new RegExp(`/projects/${projectId}$`));
     await expect(sidebar).toBeHidden();
-    await page.addStyleTag({
-      content: "nextjs-portal { pointer-events: none !important; }",
+    // The development indicator can cover the mobile header. Production has no portal.
+    await page.locator("nextjs-portal").evaluateAll((portals) => {
+      for (const portal of portals) (portal as HTMLElement).style.pointerEvents = "none";
     });
     await page
       .locator("header")
@@ -354,7 +355,7 @@ test("responsive navigation, task difficulty, and atomic reward lifecycle", asyn
     await page.getByRole("checkbox", { name: "Reward task difficulty 5" }).check();
     await page.getByRole("button", { name: "Create reward for 2 tasks" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(page.getByText("10,000,000")).toBeVisible();
+    await expect(page.getByText("10,000,000 toman total")).toBeVisible();
     await expect(page.locator("article[data-reward=true]")).toHaveCount(3);
     const rewardsResponse = await page.request.get(`/api/projects/${projectId}/rewards`);
     expect(rewardsResponse.status()).toBe(200);
@@ -363,6 +364,28 @@ test("responsive navigation, task difficulty, and atomic reward lifecycle", asyn
       taskIds: string[];
       version: number;
     };
+    const ledgerUrl = `/api/projects/${projectId}/rewards/ledger`;
+    const allocation = {
+      action: "allocate",
+      rewardId: reward.id,
+      taskId: reward.taskIds[0],
+      amount: 6000000,
+      version: reward.version,
+    };
+    expect(
+      (await page.request.patch(ledgerUrl, { headers, data: allocation })).status(),
+    ).toBe(200);
+    expect(
+      (await page.request.patch(ledgerUrl, { headers, data: allocation })).status(),
+    ).toBe(409);
+    expect(
+      (
+        await page.request.patch(ledgerUrl, {
+          headers,
+          data: { ...allocation, amount: 5000000, version: reward.version + 1 },
+        })
+      ).status(),
+    ).toBe(200);
     const premature = await page.request.patch(
       `/api/projects/${projectId}/rewards/${reward.id}`,
       { headers, data: { version: reward.version, action: "approve" } },
@@ -371,6 +394,12 @@ test("responsive navigation, task difficulty, and atomic reward lifecycle", asyn
     for (const id of reward.taskIds) {
       const taskResponse = await page.request.get(`/api/tasks/${id}`);
       const task = (await taskResponse.json()).data;
+      const submit = await page.request.post(`/api/tasks/${id}/move`, {
+        headers,
+        data: { version: task.version, status: "PENDING_REVIEW" },
+      });
+      expect(submit.status()).toBe(200);
+      task.version = (await submit.json()).data.version;
       const complete = await page.request.post(`/api/tasks/${id}/complete`, {
         headers,
         data: { version: task.version },
@@ -378,9 +407,47 @@ test("responsive navigation, task difficulty, and atomic reward lifecycle", asyn
       expect(complete.status()).toBe(200);
     }
     await page.reload();
-    await expect(page.getByRole("button", { name: "Approve reward" })).toBeEnabled();
-    await page.getByRole("button", { name: "Approve reward" }).click();
-    await expect(page.getByText("Approved · eligible for reward")).toBeVisible();
+    await expect(page.getByText("Recorded in internal ledger")).toBeVisible();
+    const ledger = (await (await page.request.get(ledgerUrl)).json()).data;
+    expect(ledger).toMatchObject({
+      earned: 10000000,
+      allocated: 10000000,
+      eligible: 2,
+      completed: 2,
+      remaining: 0,
+    });
+    const id = reward.taskIds[0]!;
+    const completed = (await (await page.request.get(`/api/tasks/${id}`)).json()).data;
+    const reopened = await page.request.post(`/api/tasks/${id}/reopen`, {
+      headers,
+      data: { version: completed.version },
+    });
+    expect(reopened.status()).toBe(200);
+    const version = (await reopened.json()).data.version;
+    const decisions = await Promise.all(
+      [0, 1].map(() =>
+        page.request.post(`/api/tasks/${id}/complete`, { headers, data: { version } }),
+      ),
+    );
+    expect(decisions.map((d) => d.status()).sort()).toEqual([200, 409]);
+    const recompleted = (await (await page.request.get(ledgerUrl)).json()).data;
+    expect(recompleted.earned).toBe(10000000);
+    expect(recompleted.items).toHaveLength(2);
+    const correction = {
+      action: "adjust",
+      id: crypto.randomUUID(),
+      taskId: id,
+      delta: -10,
+      reason: "Recorded correction",
+    };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(
+        (await page.request.patch(ledgerUrl, { headers, data: correction })).status(),
+      ).toBe(200);
+    }
+    const corrected = (await (await page.request.get(ledgerUrl)).json()).data;
+    expect(corrected.earned).toBe(9999990);
+    expect(corrected.adjustments).toHaveLength(1);
     await page.goto("/weekly");
     await expect(mobileNav.getByRole("link", { name: "Weekly" })).toHaveAttribute(
       "aria-current",
@@ -415,7 +482,15 @@ test("responsive navigation, task difficulty, and atomic reward lifecycle", asyn
     });
   } finally {
     if (projectId) {
+      await pool.query(
+        "delete from task_reward_adjustments where task_id in (select id from tasks where project_id=$1)",
+        [projectId],
+      );
       // Remove only this test's local fixture, including the circular reward relation.
+      await pool.query(
+        "delete from task_reward_entries where reward_id in (select id from task_rewards where project_id=$1)",
+        [projectId],
+      );
       await pool.query(
         "update tasks set reward_id = null, version = version + 1 where project_id = $1",
         [projectId],
