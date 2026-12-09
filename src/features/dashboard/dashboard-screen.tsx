@@ -1,7 +1,18 @@
 "use client";
 
 import { addDays, format, parseISO } from "date-fns";
-import type { Route } from "next";
+import { AppPanel } from "@/components/ui/app-panel";
+import { AppSwitcher } from "@/components/ui/app-switcher";
+import { hasExecutiveAccess } from "@/lib/project-roles";
+import { ProjectCard } from "../projects/project-card";
+import {
+  CalendarCheck,
+  ChartColumn,
+  Activity,
+  FolderKanban,
+  LayoutDashboard,
+  ChartNoAxesCombined,
+} from "lucide-react";
 import { apiGet } from "@/lib/api/client";
 import { queryKeys } from "@/lib/api/query-keys";
 import { useQuery } from "@tanstack/react-query";
@@ -9,7 +20,6 @@ import type { ProfileDto, ProjectSummary, TaskDto } from "@/types/domain";
 import { AppEmptyState } from "@/components/ui/app-empty-state";
 import { AppButton } from "@/components/ui/app-button";
 import { AppSkeleton } from "@/components/ui/app-skeleton";
-import { AppAvatarStack } from "@/components/ui/app-avatar-stack";
 import { ActivityHeatmap } from "@/components/shared/activity-heatmap";
 import { BoundedCardList } from "@/components/shared/bounded-card-list";
 import { PageHeader } from "@/components/shared/page-header";
@@ -25,8 +35,6 @@ const TaskDetailSheet = dynamic(() =>
 import { useOnline } from "@/hooks/use-online";
 import { useState } from "react";
 import Link from "next/link";
-import { ProjectIconGlyph } from "@/features/projects/project-pickers";
-import { getProjectColor } from "@/lib/theme/project-colors";
 
 type DashboardData = {
   today: {
@@ -56,6 +64,9 @@ type DashboardData = {
   projects: ProjectSummary[];
 };
 
+const ExecutiveDashboard = dynamic(() =>
+  import("./executive-dashboard").then((m) => m.ExecutiveDashboard),
+);
 /**
  * Purpose: Render the four useful dashboard widgets.
  * Inputs: None.
@@ -63,6 +74,7 @@ type DashboardData = {
  * Side effects: Fetches dashboard data and mutates tasks through hooks.
  */
 export function DashboardScreen() {
+  const [management, setManagement] = useState(false);
   const profile = useQuery({
     queryKey: queryKeys.me,
     queryFn: ({ signal }) => apiGet<ProfileDto>("/api/me", signal),
@@ -109,6 +121,36 @@ export function DashboardScreen() {
     );
   }
 
+  const canReport = query.data.projects.some((p) => hasExecutiveAccess(p.role));
+  const switcher = canReport ? (
+    <AppSwitcher
+      label="Dashboard views"
+      value={management ? "report" : "personal"}
+      onChange={(v) => setManagement(v === "report")}
+      options={[
+        {
+          value: "personal",
+          label: "My work",
+          icon: <LayoutDashboard className="size-4 shrink-0" />,
+        },
+        {
+          value: "report",
+          label: "Management overview",
+          icon: <ChartNoAxesCombined className="size-4 shrink-0" />,
+        },
+      ]}
+      className="sm:min-w-[26rem]"
+    />
+  ) : undefined;
+  if (management && canReport)
+    return (
+      <main className="app-enter mx-auto grid min-h-0 min-w-0 max-w-[94rem] grid-cols-1 content-start gap-5 p-4 md:p-8 lg:h-full lg:grid-rows-[auto_minmax(0,1fr)] lg:overflow-hidden lg:py-5 xl:py-8">
+        <PageHeader title="Dashboard" action={switcher} />
+        <ExecutiveDashboard
+          projects={query.data.projects.filter((p) => hasExecutiveAccess(p.role))}
+        />
+      </main>
+    );
   const todayTasks = [...query.data.today.overdue, ...query.data.today.tasks];
 
   const todayGroups = Array.from(
@@ -131,25 +173,18 @@ export function DashboardScreen() {
   const chartMax = Math.max(1, ...query.data.weeklyProgress.days.map((day) => day.total));
 
   return (
-    <main className="app-enter app-enter-flat mx-auto grid min-w-0 max-w-7xl gap-4 overflow-x-hidden px-4 py-5 sm:gap-5 sm:px-5 md:gap-6 md:p-8 lg:h-full lg:min-h-0 lg:grid-rows-[auto_minmax(0,1.2fr)_minmax(0,1fr)] lg:overflow-hidden">
+    <main className="app-enter app-enter-flat mx-auto grid min-w-0 grid-cols-1 max-w-[94rem] gap-4 overflow-x-hidden px-4 py-5 sm:gap-5 sm:px-5 md:gap-6 md:p-8 lg:h-full lg:min-h-0 lg:grid-rows-[auto_minmax(21rem,1.2fr)_minmax(18rem,1fr)] lg:overflow-y-auto">
       <PageHeader
         title="Dashboard"
+        action={switcher}
         description="Today, weekly progress, completion rhythm, and project load."
       />
 
-      {/* ====================================================== */}
-      {/* TOP ROW — TODAY + WEEKLY PROGRESS */}
-      {/* ====================================================== */}
-
       <section className="grid min-h-0 min-w-0 items-stretch gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
-        {/* ==================================================== */}
-        {/* TODAY */}
-        {/* Weekly Progress determines row height on desktop. */}
-        {/* Today fills that height and scrolls internally. */}
-        {/* ==================================================== */}
-
-        <Widget
+        <AppPanel
+          bodyClassName="flex flex-1 flex-col gap-0 overflow-auto pb-1"
           title="Today"
+          icon={<CalendarCheck className="size-5" />}
           description="Overdue and scheduled work for the day."
           className="lg:[contain:size]"
         >
@@ -159,7 +194,7 @@ export function DashboardScreen() {
               className="max-h-[24rem] gap-3 lg:max-h-none"
             >
               {todayGroups.map(([key, group]) => (
-                <section key={key} className="grid min-w-0 gap-2">
+                <section key={key} className="grid min-w-0 grid-cols-1 gap-2">
                   <div className="flex min-w-0 items-center justify-between gap-3">
                     <h3 className="min-w-0 truncate text-sm font-semibold">
                       <BidiText>{group.title}</BidiText>
@@ -189,7 +224,12 @@ export function DashboardScreen() {
                         onCompleteToggle={(target) =>
                           taskMutation.mutate({
                             task: target,
-                            action: target.status === "DONE" ? "reopen" : "complete",
+                            action:
+                              target.status === "DONE"
+                                ? "reopen"
+                                : target.projectId && target.status !== "PENDING_REVIEW"
+                                  ? "pending_review"
+                                  : "complete",
                           })
                         }
                       />
@@ -204,14 +244,14 @@ export function DashboardScreen() {
               description="No overdue or incomplete tasks scheduled for today."
             />
           )}
-        </Widget>
+        </AppPanel>
 
-        {/* ==================================================== */}
-        {/* WEEKLY PROGRESS */}
-        {/* This widget determines the height of the top row. */}
-        {/* ==================================================== */}
-
-        <Widget title="Weekly progress" description="Completed tasks across this week.">
+        <AppPanel
+          bodyClassName="flex flex-1 flex-col gap-0 overflow-auto pb-1"
+          title="Weekly progress"
+          icon={<ChartColumn className="size-5" />}
+          description="Completed tasks across this week."
+        >
           <div className="flex min-w-0 items-end justify-between">
             <div className="min-w-0">
               <p className="font-mono text-3xl font-semibold sm:text-4xl">
@@ -281,7 +321,7 @@ export function DashboardScreen() {
                 .join("; ")}
             </span>
           </div>
-        </Widget>
+        </AppPanel>
       </section>
 
       {selectedTask ? (
@@ -303,9 +343,10 @@ export function DashboardScreen() {
             }
           }}
           onOpenRelatedTask={setSelectedTask}
-          onAction={(task, action) =>
+          onAction={(task, action, body) =>
             taskMutation.mutate({
               task,
+              body,
               action,
             })
           }
@@ -327,73 +368,30 @@ export function DashboardScreen() {
         />
       ) : null}
 
-      {/* ====================================================== */}
-      {/* BOTTOM ROW — ACTIVITY + PROJECTS */}
-      {/* ====================================================== */}
-
       <section className="grid min-h-0 min-w-0 items-stretch gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)]">
-        {/* ==================================================== */}
-        {/* ACTIVITY */}
-        {/* This widget determines the bottom row height. */}
-        {/* ==================================================== */}
-
-        <Widget
+        <AppPanel
+          bodyClassName="flex flex-1 flex-col gap-0 overflow-auto pb-1"
           title="Activity"
+          icon={<Activity className="size-5" />}
           description={`${query.data.heatmap.streak} day current completion streak.`}
         >
           <ActivityHeatmap days={query.data.heatmap.days} endDate={todayDate} fitHeight />
-        </Widget>
+        </AppPanel>
 
-        {/* ==================================================== */}
-        {/* PROJECTS */}
-        {/* Activity determines row height on desktop. */}
-        {/* Projects fills that height and scrolls internally. */}
-        {/* ==================================================== */}
-
-        <Widget
+        <AppPanel
+          bodyClassName="flex flex-1 flex-col gap-0 overflow-auto pb-1"
           title="Projects"
+          icon={<FolderKanban className="size-5" />}
           description="Open work and weekly completion by project."
           className="lg:[contain:size]"
         >
           {query.data.projects.length ? (
-            <BoundedCardList label="Projects" className="max-h-[24rem] lg:max-h-none">
+            <BoundedCardList
+              label="Project summaries"
+              className="max-h-[24rem] lg:max-h-none"
+            >
               {query.data.projects.map((project) => (
-                <Link
-                  key={project.id}
-                  href={`/projects/${project.id}` as Route}
-                  className="block min-w-0 rounded-md border border-border p-3 transition-colors hover:bg-surface-muted"
-                >
-                  <div className="flex min-w-0 items-center justify-between gap-3">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span
-                        className="flex size-8 shrink-0 items-center justify-center rounded-md"
-                        style={{
-                          background: getProjectColor(project.colorKey).soft,
-                          color: getProjectColor(project.colorKey).text,
-                        }}
-                      >
-                        <ProjectIconGlyph iconKey={project.iconKey} className="size-4" />
-                      </span>
-
-                      <h3 className="min-w-0 truncate font-semibold">
-                        <BidiText>{project.title}</BidiText>
-                      </h3>
-                    </div>
-
-                    <span className="shrink-0 font-mono text-sm text-text-secondary">
-                      {project.openTaskCount} open
-                    </span>
-                  </div>
-
-                  <p className="mt-1 text-sm text-text-secondary">
-                    {project.completedThisWeek} completed ·{" "}
-                    {project.weeklyCompletionPercent}% of scheduled work
-                  </p>
-
-                  <div className="mt-2">
-                    <AppAvatarStack users={project.members} />
-                  </div>
-                </Link>
+                <ProjectCard key={project.id} project={project} compact />
               ))}
             </BoundedCardList>
           ) : (
@@ -402,86 +400,12 @@ export function DashboardScreen() {
               description="Create a project when work needs collaborators."
             />
           )}
-        </Widget>
+        </AppPanel>
       </section>
     </main>
   );
 }
 
-/**
- * Purpose:
- * Render a consistent dashboard widget container.
- *
- * Behaviour:
- * - Supports size containment for widgets whose content
- *   should not determine the CSS Grid row height.
- * - Prevents internal scrollable content from expanding
- *   the widget.
- * - Keeps widget header fixed while body content can scroll.
- *
- * Inputs:
- * Title, optional description, children and optional classes.
- *
- * Output:
- * Dashboard section card.
- *
- * Side effects:
- * None.
- */
-function Widget({
-  title,
-  description,
-  children,
-  className = "",
-}: {
-  title: string;
-  description?: string;
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <section
-      className={[
-        "flex",
-        "min-h-0",
-        "min-w-0",
-        "flex-col",
-        "overflow-hidden",
-        "rounded-lg",
-        "border",
-        "border-border",
-        "bg-surface",
-        "p-4",
-        "shadow-[var(--shadow-surface)]",
-        "md:p-5",
-        className,
-      ]
-        .filter(Boolean)
-        .join(" ")}
-    >
-      <div className="mb-4 shrink-0">
-        <h2 className="text-xl font-bold tracking-[-0.02em] text-text-primary">
-          {title}
-        </h2>
-
-        {description ? (
-          <p className="mt-1 text-sm leading-5 text-text-secondary">{description}</p>
-        ) : null}
-      </div>
-
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        {children}
-      </div>
-    </section>
-  );
-}
-
-/**
- * Purpose: Render dashboard loading skeletons.
- * Inputs: None.
- * Output: Skeleton page.
- * Side effects: None.
- */
 function DashboardSkeleton() {
   return (
     <main className="grid min-w-0 gap-4 px-4 py-5 sm:px-5 md:p-8 lg:h-full lg:min-h-0 lg:overflow-y-auto">
