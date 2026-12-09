@@ -52,6 +52,19 @@ vi.mock("@/lib/api/client", () => ({
     if (url.startsWith("/api/projects/00000000-0000-4000-8000-00000000c001/invitations"))
       return Promise.resolve([]);
     if (url.startsWith("/api/activity")) return Promise.resolve({ items: [] });
+    if (path?.endsWith("/rewards/ledger"))
+      return Promise.resolve({
+        budget: 0,
+        allocated: 0,
+        earned: 0,
+        remaining: 0,
+        unallocated: 0,
+        eligible: 0,
+        completed: 0,
+        items: [],
+        adjustments: [],
+      });
+    if (path?.endsWith("/rewards")) return Promise.resolve([]);
     if (url === "/api/me") return Promise.resolve(profile);
     return Promise.resolve(undefined);
   },
@@ -204,7 +217,10 @@ describe("ProjectDetailScreen board state", () => {
     const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000)
       .toISOString()
       .slice(0, 10);
-    api.responses["/api/tasks/week"] = [task({ scheduledDate: yesterday })];
+    api.responses["/api/tasks/week"] = [
+      task({ scheduledDate: yesterday, deadlineAt: yesterday + "T00:00:00Z" }),
+      task({ id: "no-deadline", scheduledDate: yesterday }),
+    ];
 
     renderScreen();
 
