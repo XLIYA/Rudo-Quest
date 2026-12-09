@@ -1,18 +1,31 @@
 "use client";
 
+import { hasExecutiveAccess, isProjectManager } from "@/lib/project-roles";
+import { AppSwitcher } from "@/components/ui/app-switcher";
+import { AppDisclosure } from "@/components/ui/app-disclosure";
+import { AppIconButton } from "@/components/ui/app-icon-button";
+import { TaskSummary } from "@/components/ui/task-summary";
+import {
+  ActivityFilters,
+  activityParams,
+  emptyActivityFilters,
+} from "@/components/shared/activity-filters";
+import { ActivityFeedItem } from "@/components/shared/activity-feed-item";
+import { BidiText } from "@/components/shared/bidi-text";
+import { BoundedCardList } from "@/components/shared/bounded-card-list";
+import { Columns3, Network, ChartNoAxesCombined } from "lucide-react";
+import { ProjectProgress } from "./project-progress";
 import { ProjectRewards } from "./project-rewards";
 import { TaskDifficulty } from "@/components/ui/task-difficulty";
-import { BidiText } from "@/components/shared/bidi-text";
 
-import type { Route } from "next";
 import { useParams } from "next/navigation";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { apiGet } from "@/lib/api/client";
 import { queryKeys } from "@/lib/api/query-keys";
-import { useMemo } from "react";
+import { filterBoard, initialBoardFilters, overdue } from "./board-filters";
+import { useEffect, useMemo } from "react";
 
 import type {
-  ActivityEventDto,
   ActivityPageDto,
   ArchivedTaskFilters,
   ProfileDto,
@@ -24,14 +37,13 @@ import type {
 } from "@/types/domain";
 import {
   AlertCircle,
-  Archive,
   Calendar,
   CheckCircle2,
   Circle,
   CircleDotDashed,
   Clock3,
-  ChevronDown,
   Filter,
+  Gift,
   GripVertical,
   ListTodo,
   Play,
@@ -39,7 +51,6 @@ import {
   RotateCcw,
   Search,
   Settings2,
-  User,
   X,
 } from "lucide-react";
 import { AppEmptyState } from "@/components/ui/app-empty-state";
@@ -51,9 +62,13 @@ import { PageHeader } from "@/components/shared/page-header";
 import { AppButton } from "@/components/ui/app-button";
 import { AppDatePicker } from "@/components/ui/app-date-picker";
 import { useTaskMutation } from "@/features/tasks/task-hooks";
-import { getDateInTimeZone, getMondayWeekStart, getWeekDates } from "@/lib/utils/dates";
+import { getDateInTimeZone, getMondayWeekStart } from "@/lib/utils/dates";
 import dynamic from "next/dynamic";
 
+const ExecutiveDashboard = dynamic(() =>
+  import("../dashboard/executive-dashboard").then((m) => m.ExecutiveDashboard),
+);
+const TaskGraph = dynamic(() => import("./task-graph").then((m) => m.TaskGraph));
 const TaskDetailSheet = dynamic(() =>
   import("@/components/ui/task-detail-sheet").then((module) => module.TaskDetailSheet),
 );
@@ -115,37 +130,43 @@ export function ProjectDetailScreen() {
       ),
     enabled: Boolean(project.data),
   });
-  const invitations = useQuery({
-    queryKey: queryKeys.projectInvitations(projectId),
-    queryFn: ({ signal }) =>
-      apiGet<{ id: string; displayName: string; role: ProjectRole }[]>(
-        `/api/projects/${projectId}/invitations`,
-        signal,
-      ),
-    enabled: project.data?.role === "OWNER" || project.data?.role === "ADMIN",
-  });
+  const [tab, setTab] = useState("Completed");
+  const [activityFilters, setActivityFilters] = useState(emptyActivityFilters);
+  const activitySearch = activityParams({ ...activityFilters, projectId });
   const activity = useInfiniteQuery({
-    queryKey: ["activity", "project", projectId],
+    queryKey: ["activity", "project", projectId, activitySearch],
     queryFn: ({ pageParam, signal }) =>
       apiGet<ActivityPageDto>(
-        `/api/activity?projectId=${projectId}${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ""}`,
+        `/api/activity?${activitySearch}${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ""}`,
         signal,
       ),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.cursor,
-    enabled: Boolean(project.data),
+    enabled: Boolean(project.data) && tab === "Activity",
   });
   const mutation = useTaskMutation(weekStart);
   const online = useOnline();
   const [selectedTask, setSelectedTask] = useState<TaskDto | null>(null);
+  const [rewardOpen, setRewardOpen] = useState(false);
+
   const [createOpen, setCreateOpen] = useState(false);
   const [archivedSearch, setArchivedSearch] = useState("");
   const [archivedFilters, setArchivedFilters] = useState<ArchivedTaskFilters>({});
   const [showArchivedFilters, setShowArchivedFilters] = useState(false);
-  const [activityOpen, setActivityOpen] = useState(true);
-  const [archivedOpen, setArchivedOpen] = useState(false);
-  const [missedOpen, setMissedOpen] = useState(false);
-  const [completedOpen, setCompletedOpen] = useState(true);
+
+  const archivedOpen = tab === "Archived",
+    activityOpen = tab === "Activity";
+  const [view, setView] = useState("Board");
+  const [filters, setFilters] = useState(initialBoardFilters);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+  const filtered = useMemo(
+    () => filterBoard(tasks.data ?? [], filters, now),
+    [tasks.data, filters, now],
+  );
   const archivedTasks = useProjectArchivedTasks(
     projectId,
     archivedSearch,
@@ -162,24 +183,19 @@ export function ProjectDetailScreen() {
     [activity.data],
   );
   const completedTasks = useMemo(
-    () => tasks.data?.filter((task) => task.status === "DONE") ?? [],
-    [tasks.data],
+    () => filtered.filter((task) => task.status === "DONE"),
+    [filtered],
   );
   const missedTasks = useMemo(
-    () =>
-      tasks.data?.filter(
-        (task) => task.status !== "DONE" && task.scheduledDate < currentDate,
-      ) ?? [],
-    [currentDate, tasks.data],
+    () => filtered.filter((t) => overdue(t, now)),
+    [filtered, now],
   );
-  const boardTasks = useMemo(() => {
-    const currentWeek = getWeekDates(weekStart);
-    return (
-      tasks.data?.filter(
-        (task) => task.status !== "DONE" || currentWeek.includes(task.scheduledDate),
-      ) ?? []
-    );
-  }, [tasks.data, weekStart]);
+  const boardTasks = useMemo(
+    () => filtered.filter((t) => t.status !== "DONE"),
+    [filtered],
+  );
+  const visibleTasks = view === "Board" ? boardTasks : filtered;
+  const checklistTotal = visibleTasks.reduce((s, t) => s + t.subtaskTotal, 0);
   if (project.isLoading)
     return (
       <main className="p-5 md:p-8">
@@ -197,7 +213,7 @@ export function ProjectDetailScreen() {
     );
   const projectColor = getProjectColor(project.data.colorKey);
   return (
-    <main className="app-enter mx-auto grid min-w-0 w-full max-w-[100rem] gap-5 p-5 md:p-8">
+    <main className="app-enter mx-auto grid min-w-0 grid-cols-1 w-full max-w-[100rem] gap-5 p-3 min-[365px]:p-5 md:p-8">
       <div className="grid grid-cols-[auto_minmax(0,1fr)] sm:grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 sm:gap-4">
         <span
           className="flex size-10 shrink-0 items-center justify-center rounded-lg sm:size-12"
@@ -209,10 +225,21 @@ export function ProjectDetailScreen() {
           <PageHeader
             compact
             title={project.data.title}
-            description={project.data.description ?? "Project task space."}
+            description={project.data.description ?? undefined}
           />
         </div>
-        <div className="col-span-2 flex items-center justify-start gap-2 sm:col-span-3">
+        <div className="col-span-2 flex flex-wrap items-center justify-start gap-2 max-[365px]:gap-1 max-[365px]:[&>button]:gap-1 max-[365px]:[&>button]:px-2 max-[365px]:[&>button]:text-xs sm:col-span-1 sm:justify-end">
+          {isProjectManager(project.data.role) && !project.data.archivedAt && (
+            <AppButton
+              size="sm"
+              variant="secondary"
+              disabled={!online}
+              onClick={() => setRewardOpen(true)}
+            >
+              <Gift className="size-4" />
+              Add reward
+            </AppButton>
+          )}
           {project.data.role !== "VIEWER" && !project.data.archivedAt ? (
             <AppButton onClick={() => setCreateOpen(true)}>
               <Plus className="size-4" aria-hidden="true" />
@@ -220,7 +247,7 @@ export function ProjectDetailScreen() {
               <span className="sm:hidden">Create</span>
             </AppButton>
           ) : null}
-          {project.data.role === "OWNER" || project.data.role === "ADMIN" ? (
+          {isProjectManager(project.data.role) ? (
             <AppButton asChild variant="secondary" className="px-3">
               <Link
                 href={`/projects/${project.data.id}/settings`}
@@ -233,81 +260,161 @@ export function ProjectDetailScreen() {
           ) : null}
         </div>
       </div>
-      <section
-        aria-label="Project overview"
-        className="rounded-xl border border-border bg-surface p-4 sm:flex sm:items-center sm:gap-8"
-      >
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center justify-between gap-3 text-xs">
-            <span className="font-medium text-text-secondary">This week’s progress</span>
-            <span className="font-mono font-semibold text-brand">
-              {project.data.weeklyCompletionPercent}%
-            </span>
-          </div>
-          <div
-            role="progressbar"
-            aria-label="Weekly completion"
-            aria-valuenow={project.data.weeklyCompletionPercent}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-muted"
-          >
-            <div
-              className="h-full rounded-full bg-brand transition-[width] duration-300"
-              style={{ width: `${project.data.weeklyCompletionPercent}%` }}
-            />
-          </div>
-          <p className="mt-2 text-xs text-text-tertiary">
-            {project.data.completedThisWeek} completed this week
-          </p>
-        </div>
-        <dl className="mt-3 flex items-center justify-between gap-5 text-xs sm:mt-0 sm:justify-start">
-          <div className="flex items-center gap-2">
-            <ListTodo className="size-4 text-text-tertiary" aria-hidden="true" />
-            <dt className="text-text-secondary">Open tasks</dt>
-            <dd className="font-mono font-semibold">{project.data.openTaskCount}</dd>
-          </div>
-          <div className="flex items-center gap-2">
-            <User className="size-4 text-text-tertiary" aria-hidden="true" />
-            <dt className="text-text-secondary">Members</dt>
-            <dd className="font-mono font-semibold">
-              {members.data?.length ?? project.data.members.length}
-            </dd>
-          </div>
-        </dl>
-        {invitations.data?.length ? (
-          <Link
-            href={`/projects/${project.data.id}/settings`}
-            className="mt-2 inline-block text-xs text-brand sm:mt-0"
-          >
-            {invitations.data.length} invited
-          </Link>
-        ) : null}
-      </section>
-      <ProjectRewards
-        projectId={projectId}
-        tasks={tasks.data ?? []}
-        canManage={project.data.role === "OWNER" || project.data.role === "ADMIN"}
-        disabled={!online || Boolean(project.data.archivedAt)}
-      />
+      <ProjectProgress project={project.data} />
+
+      {hasExecutiveAccess(project.data.role) && (
+        <AppDisclosure
+          label={
+            <>
+              <ChartNoAxesCombined className="size-5 text-brand" />
+              Project management report
+            </>
+          }
+          variant="secondary"
+          triggerClassName="px-4"
+        >
+          <ExecutiveDashboard projectId={projectId} />
+        </AppDisclosure>
+      )}
       {project.data.archivedAt ? (
         <p className="rounded-lg border border-warning bg-warning-soft p-4 text-sm text-text-primary">
           This project is archived. Its tasks and history remain available in read-only
           mode.
         </p>
       ) : null}
-      <section className="app-card overflow-hidden">
+      <section className="app-card min-w-0 overflow-hidden">
         <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border p-4 md:p-5">
           <div>
             <h2 className="text-lg font-semibold">Project task board</h2>
-            <p className="mt-1 text-sm text-text-secondary">
-              Drag tasks between statuses or open a task for more actions.
-            </p>
           </div>
           <span className="rounded-full bg-quest-soft px-3 py-1 font-mono text-xs text-quest">
-            {boardTasks.length} tasks
+            {visibleTasks.length} {visibleTasks.length === 1 ? "task" : "tasks"}
+            {checklistTotal > 0 && (
+              <>
+                {" "}
+                · {visibleTasks.reduce((s, t) => s + t.subtaskCompleted, 0)}/
+                {checklistTotal} checklist items
+              </>
+            )}
           </span>
         </header>
+
+        <div className="grid min-w-0 grid-cols-1 gap-2 p-3 md:p-4">
+          <AppSwitcher
+            label="Task views"
+            value={view}
+            onChange={setView}
+            options={[
+              { value: "Board", label: "Board", icon: <Columns3 className="size-4" /> },
+              { value: "List", label: "List", icon: <ListTodo className="size-4" /> },
+              { value: "Graph", label: "Graph", icon: <Network className="size-4" /> },
+            ]}
+          />
+          <AppDisclosure
+            label={
+              <>
+                <Filter className="size-4 text-brand" />
+                <span>Filter and sort</span>
+                {Object.keys(filters).some(
+                  (key) =>
+                    filters[key as keyof typeof filters] !==
+                    initialBoardFilters[key as keyof typeof filters],
+                ) && (
+                  <span className="rounded-md bg-brand-soft px-2 py-1 text-xs text-brand">
+                    {filtered.length} {filtered.length === 1 ? "result" : "results"}
+                  </span>
+                )}
+              </>
+            }
+          >
+            <div className="grid min-w-0 grid-cols-1 items-end gap-3 rounded-lg border-2 border-border bg-surface-muted/65 p-3 sm:grid-cols-2 xl:grid-cols-4">
+              {(
+                [
+                  ["status", "Status", kanbanColumns.map((c) => [c.status, c.title])],
+                  [
+                    "assignee",
+                    "Assignee",
+                    [
+                      ["unassigned", "Unassigned"],
+                      ...(members.data ?? []).map((m) => [m.id, m.displayName]),
+                    ],
+                  ],
+                  [
+                    "creator",
+                    "Creator",
+                    [
+                      ...new Map(
+                        (tasks.data ?? []).map((t) => [
+                          t.createdBy.id,
+                          t.createdBy.displayName,
+                        ]),
+                      ).entries(),
+                    ],
+                  ],
+                  [
+                    "priority",
+                    "Priority",
+                    ["NONE", "LOW", "MEDIUM", "HIGH", "URGENT"].map((k) => [k, k]),
+                  ],
+                  [
+                    "deadline",
+                    "Deadline",
+                    [
+                      ["late", "Overdue"],
+                      ["set", "Has deadline"],
+                      ["none", "No deadline"],
+                    ],
+                  ],
+                  [
+                    "completion",
+                    "Completion",
+                    [
+                      ["completed", "Completed"],
+                      ["open", "Open"],
+                    ],
+                  ],
+                  [
+                    "sort",
+                    "Sort",
+                    [
+                      "manual",
+                      "deadline",
+                      "priority",
+                      "title",
+                      "created",
+                      "assignee",
+                    ].map((k) => [k, k]),
+                  ],
+                ] as const
+              ).map(([key, label, options]) => (
+                <AppSelect
+                  key={key}
+                  label={label}
+                  value={filters[key]}
+                  onValueChange={(value) => setFilters({ ...filters, [key]: value })}
+                  options={[
+                    ...(key === "sort" ? [] : [{ value: "", label: "All" }]),
+                    ...options.map(([value, text]) => ({
+                      value,
+                      label:
+                        key === "sort" || key === "priority"
+                          ? text.charAt(0).toUpperCase() + text.slice(1).toLowerCase()
+                          : text,
+                    })),
+                  ]}
+                />
+              ))}
+              <AppButton
+                variant="secondary"
+                className="w-full"
+                onClick={() => setFilters(initialBoardFilters)}
+              >
+                <RotateCcw className="size-4" aria-hidden />
+                Reset filters
+              </AppButton>
+            </div>
+          </AppDisclosure>
+        </div>
         {tasks.isLoading ? <AppSkeleton className="h-36" /> : null}
         {tasks.isError ? (
           <AppEmptyState
@@ -329,6 +436,30 @@ export function ProjectDetailScreen() {
               </AppButton>
             }
           />
+        ) : !filtered.length ? (
+          <AppEmptyState
+            title="No matching tasks"
+            description="Try a different filter."
+            action={
+              <AppButton
+                variant="secondary"
+                onClick={() => setFilters(initialBoardFilters)}
+              >
+                Clear filters
+              </AppButton>
+            }
+          />
+        ) : view === "List" ? (
+          <BoundedCardList
+            label="Project task list"
+            className="max-h-[36rem] px-3 pb-5 md:px-4"
+          >
+            {filtered.map((task) => (
+              <TaskSummary key={task.id} task={task} onOpen={setSelectedTask} />
+            ))}
+          </BoundedCardList>
+        ) : view === "Graph" ? (
+          <TaskGraph tasks={filtered} onOpen={setSelectedTask} />
         ) : boardTasks.length === 0 ? (
           <AppEmptyState
             title="No active project tasks"
@@ -337,104 +468,90 @@ export function ProjectDetailScreen() {
         ) : (
           <ProjectKanban
             tasks={boardTasks}
+            completedCount={completedTasks.length}
+            manual={filters.sort === "manual"}
+            now={now}
             disabled={!online || Boolean(project.data.archivedAt)}
             pending={mutation.isPending}
             onOpen={setSelectedTask}
-            onMove={(task, status) =>
-              mutation.mutate({ task, action: "move", body: { status } })
+            onMove={(task, status, beforeId) =>
+              mutation.mutate({ task, action: "move", body: { status, beforeId } })
             }
           />
         )}
       </section>
-      <CollapsiblePanel
-        title={`Missed tasks · ${missedTasks.length}`}
-        open={missedOpen}
-        onToggle={() => setMissedOpen((open) => !open)}
-      >
+
+      <AppSwitcher
+        label="Project task history"
+        value={tab}
+        onChange={setTab}
+        className="grid-flow-row grid-cols-2 sm:grid-cols-4"
+        options={[
+          { value: "Missed", label: "Missed tasks · " + missedTasks.length },
+          { value: "Completed", label: "Completed tasks · " + completedTasks.length },
+          { value: "Activity", label: "Activity" },
+          { value: "Archived", label: "Archived" },
+        ]}
+      />
+      {tab === "Missed" && (
         <ProjectTaskCollection
           tasks={missedTasks}
           kind="missed"
           onOpen={setSelectedTask}
         />
-      </CollapsiblePanel>
-      <CollapsiblePanel
-        title={`Completed tasks · ${completedTasks.length}`}
-        open={completedOpen}
-        onToggle={() => setCompletedOpen((open) => !open)}
-      >
+      )}
+      {tab === "Completed" && (
         <ProjectTaskCollection
           tasks={completedTasks}
           kind="completed"
           onOpen={setSelectedTask}
         />
-      </CollapsiblePanel>
-      <section className="rounded-lg border border-border bg-surface p-4">
-        <button
-          type="button"
-          onClick={() => setActivityOpen(!activityOpen)}
-          aria-expanded={activityOpen}
-          className="flex w-full min-h-11 items-center justify-between gap-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-        >
-          <h2 className="text-sm font-semibold uppercase text-text-secondary">
-            Activity
-          </h2>
-          <ChevronDown
-            className={cn(
-              "size-4 text-text-tertiary transition-transform duration-200",
-              activityOpen && "rotate-180",
-            )}
-            aria-hidden="true"
-          />
-        </button>
-        <div
-          className={cn(
-            "grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
-            activityOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
-          )}
-          aria-hidden={!activityOpen}
-          inert={!activityOpen}
-        >
-          <div className="min-h-0 overflow-hidden">
-            <div className="pt-3">
-              {activity.isLoading ? <AppSkeleton className="h-28" /> : null}
-              {activity.isError ? (
-                <AppEmptyState
-                  title="Activity unavailable"
-                  description="Project history could not be loaded."
-                />
-              ) : null}
-              <div className="grid gap-2 max-h-[30rem] overflow-y-auto pr-2 [scrollbar-gutter:stable]">
-                {activityItems.map((event: ActivityEventDto) => (
-                  <ActivityAccordionItem
-                    key={event.id}
-                    event={event}
-                    todayDate={currentDate}
-                    timeZone={calendarTimeZone}
-                  />
-                ))}
-                <AppPagination
-                  hasNext={Boolean(activity.hasNextPage)}
-                  pending={activity.isFetchingNextPage}
-                  label="Load older activity"
-                  pendingLabel="Loading older activity…"
-                  onNext={() => void activity.fetchNextPage()}
-                />
-                {!activity.isLoading && !activity.isError && !activityItems.length ? (
-                  <AppEmptyState
-                    title="No project activity"
-                    description="Task and membership changes will appear here."
-                  />
-                ) : null}
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-      <CollapsiblePanel
-        title="Archived Tasks"
-        open={archivedOpen}
-        onToggle={() => setArchivedOpen(!archivedOpen)}
-      >
+      )}
+      {activityOpen && (
+        <section aria-label="Project activity">
+          <AppDisclosure label="Filter activity" className="mb-3">
+            <ActivityFilters
+              members={(members.data ?? []).map((m) => ({
+                value: m.id,
+                label: m.displayName,
+              }))}
+              value={activityFilters}
+              onChange={setActivityFilters}
+            />
+          </AppDisclosure>
+          {activity.isLoading ? <AppSkeleton className="h-28" /> : null}
+          {activity.isError ? (
+            <AppEmptyState
+              title="Activity unavailable"
+              description="Project history could not be loaded."
+            />
+          ) : null}
+
+          <BoundedCardList label="Project activity history" className="max-h-[30rem]">
+            {activityItems.map((event) => (
+              <ActivityFeedItem
+                key={event.id}
+                event={event}
+                timeZone={calendarTimeZone}
+              />
+            ))}
+            <AppPagination
+              hasNext={Boolean(activity.hasNextPage)}
+              pending={activity.isFetchingNextPage}
+              label="Load older activity"
+              pendingLabel="Loading older activity…"
+              onNext={() => void activity.fetchNextPage()}
+            />
+            {!activity.isLoading && !activity.isError && !activityItems.length ? (
+              <AppEmptyState
+                title="No project activity"
+                description="Task and membership changes will appear here."
+              />
+            ) : null}
+          </BoundedCardList>
+        </section>
+      )}
+      {archivedOpen && (
         <ArchivedTasksSection
           members={members.data ?? []}
           archivedSearch={archivedSearch}
@@ -454,7 +571,15 @@ export function ProjectDetailScreen() {
           online={online}
           setSelectedTask={setSelectedTask}
         />
-      </CollapsiblePanel>
+      )}
+      <ProjectRewards
+        open={rewardOpen}
+        setOpen={setRewardOpen}
+        projectId={projectId}
+        tasks={tasks.data ?? []}
+        canManage={isProjectManager(project.data.role)}
+        disabled={!online || Boolean(project.data.archivedAt)}
+      />
       {selectedTask ? (
         <TaskDetailSheet
           task={selectedTask}
@@ -470,7 +595,7 @@ export function ProjectDetailScreen() {
           }
           onOpenChange={(open) => !open && setSelectedTask(null)}
           onOpenRelatedTask={setSelectedTask}
-          onAction={(task, action) => mutation.mutate({ task, action })}
+          onAction={(task, action, body) => mutation.mutate({ task, action, body })}
           onArchive={(task) => {
             mutation.mutate({ task, action: "archive" });
             setSelectedTask(null);
@@ -497,56 +622,6 @@ export function ProjectDetailScreen() {
   );
 }
 
-/**
- * Purpose: Render an openable/closable section panel for Activity and Archived Tasks.
- * Inputs: Title, open state, toggle callback, and children.
- * Output: Accordion-style section card.
- * Side effects: None.
- */
-function CollapsiblePanel({
-  title,
-  open,
-  onToggle,
-  children,
-}: {
-  title: string;
-  open: boolean;
-  onToggle: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="rounded-lg border border-border bg-surface p-4">
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={open}
-        className="flex w-full min-h-11 items-center justify-between gap-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-      >
-        <h2 className="text-sm font-semibold uppercase text-text-secondary">{title}</h2>
-        <ChevronDown
-          className={cn(
-            "size-4 text-text-tertiary transition-transform duration-200",
-            open && "rotate-180",
-          )}
-          aria-hidden="true"
-        />
-      </button>
-      <div
-        className={cn(
-          "grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
-          open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
-        )}
-        aria-hidden={!open}
-        inert={!open}
-      >
-        <div className="min-h-0 overflow-hidden">
-          <div className="pt-3">{children}</div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
 function ProjectTaskCollection({
   tasks,
   kind,
@@ -563,60 +638,22 @@ function ProjectTaskCollection({
         description={
           kind === "completed"
             ? "Completed project tasks will appear here."
-            : "Tasks past their scheduled date will appear here."
+            : "Tasks past their deadline will appear here."
         }
       />
     );
   }
   return (
-    <div className="grid gap-2">
-      {tasks.map((task) => {
-        const projectColor = task.project ? getProjectColor(task.project.colorKey) : null;
-        const dateLabel =
-          kind === "completed" && task.completedAt
-            ? task.completedAt.slice(0, 10)
-            : task.scheduledDate;
-        return (
-          <button
-            key={task.id}
-            type="button"
-            onClick={() => onOpen(task)}
-            aria-label={`Open ${kind} task ${task.title}`}
-            className="flex min-h-14 min-w-0 items-center gap-3 rounded-lg border-2 border-border bg-surface-muted p-3 text-start shadow-[0_2px_0_var(--ink)] transition-[background-color,transform,box-shadow] hover:bg-surface-elevated active:translate-y-[2px] active:shadow-none"
-          >
-            <span
-              aria-hidden="true"
-              className="size-3 shrink-0 rounded-sm border border-border"
-              style={{ backgroundColor: projectColor?.main ?? "var(--border-strong)" }}
-            />
-            <span className="min-w-0 flex-1">
-              <BidiText className="block truncate text-sm font-semibold">
-                {task.title}
-              </BidiText>
-              <span className="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-xs text-text-secondary">
-                <BidiText className="truncate">
-                  {task.project?.title ?? "Personal"}
-                </BidiText>
-                <span className="font-mono">{dateLabel}</span>
-              </span>
-            </span>
-            <span
-              className={cn(
-                "shrink-0 rounded-md border-2 px-2 py-1 text-[10px] font-bold uppercase",
-                kind === "completed"
-                  ? "border-success bg-success-soft text-success"
-                  : "border-warning bg-warning-soft text-warning",
-              )}
-            >
-              {kind === "completed" ? "Done" : "Missed"}
-            </span>
-          </button>
-        );
-      })}
-    </div>
+    <BoundedCardList
+      label={kind === "completed" ? "Completed project tasks" : "Missed project tasks"}
+      className="max-h-[32rem]"
+    >
+      {tasks.map((task) => (
+        <TaskSummary task={task} key={task.id} kind={kind} onOpen={onOpen} />
+      ))}
+    </BoundedCardList>
   );
 }
-
 const kanbanColumns: {
   status: TaskStatus;
   title: string;
@@ -637,47 +674,72 @@ const kanbanColumns: {
   },
   {
     status: "PENDING_REVIEW",
-    title: "Pending for Review",
+    title: "Pending review",
     description: "Awaiting confirmation",
     icon: AlertCircle,
   },
   {
     status: "DONE",
-    title: "Done",
-    description: "Completed this week",
+    title: "Completed",
+    description: "Drop a reviewed task here to approve it",
     icon: CheckCircle2,
   },
 ];
 
 function ProjectKanban({
   tasks,
+  completedCount,
+  manual,
+  now,
   disabled,
   pending,
   onOpen,
   onMove,
 }: {
   tasks: TaskDto[];
+  completedCount: number;
   disabled: boolean;
   pending: boolean;
+  manual: boolean;
+  now: number;
   onOpen: (task: TaskDto) => void;
-  onMove: (task: TaskDto, status: TaskStatus) => void;
+  onMove: (task: TaskDto, status: TaskStatus, beforeId?: string | null) => void;
 }) {
+  const [mobileColumn, setMobileColumn] = useState<TaskStatus>("TODO");
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [overStatus, setOverStatus] = useState<TaskStatus | null>(null);
 
-  const dropTask = (event: DragEvent<HTMLElement>, status: TaskStatus) => {
+  const dropTask = (
+    event: DragEvent<HTMLElement>,
+    status: TaskStatus,
+    beforeId?: string | null,
+  ) => {
     event.preventDefault();
+    event.stopPropagation();
     const id = event.dataTransfer.getData("text/rudo-task") || draggedId;
     const task = tasks.find((candidate) => candidate.id === id);
     setDraggedId(null);
     setOverStatus(null);
-    if (task && task.status !== status && task.permissions.canTransition) {
-      onMove(task, status);
+    if (
+      task &&
+      task.id !== beforeId &&
+      (task.status !== status || manual) &&
+      task.permissions.canTransition &&
+      canMoveTo(task, status)
+    ) {
+      onMove(task, status, manual && status !== "DONE" ? (beforeId ?? null) : undefined);
     }
   };
 
   return (
-    <div className="grid gap-3 bg-surface-muted/35 p-3 lg:grid-cols-3 lg:p-4">
+    <div className="grid min-w-0 grid-cols-1 gap-3 border-t-2 border-border bg-surface-muted/70 p-3 pb-5 lg:grid-cols-4">
+      <AppSelect
+        className="lg:hidden"
+        label="Board column"
+        value={mobileColumn}
+        onValueChange={(value) => setMobileColumn(value as TaskStatus)}
+        options={kanbanColumns.map((c) => ({ value: c.status, label: c.title }))}
+      />
       {kanbanColumns.map((column) => {
         const columnTasks = tasks.filter((task) => task.status === column.status);
         const Icon = column.icon;
@@ -686,8 +748,9 @@ function ProjectKanban({
           <section
             key={column.status}
             className={cn(
-              "min-h-72 rounded-lg border bg-surface p-3 transition-[border-color,background-color,box-shadow] duration-150",
-              column.status === "DONE" && "lg:col-span-3",
+              column.status !== mobileColumn && "hidden lg:block",
+              "min-w-0 lg:min-h-64 rounded-lg border-2 bg-surface/65 p-2 xl:p-3 transition-[border-color,background-color,box-shadow] duration-150",
+
               activeDrop
                 ? "border-quest bg-quest-soft/45 shadow-[0_0_0_3px_var(--quest-soft)]"
                 : "border-border",
@@ -712,43 +775,75 @@ function ProjectKanban({
                 </span>
                 <div>
                   <h3 className="text-sm font-bold">{column.title}</h3>
-                  <p className="text-[11px] text-text-tertiary">{column.description}</p>
+                  {column.status === "DONE" && (
+                    <p className="text-[11px] text-text-tertiary">{column.description}</p>
+                  )}
                 </div>
               </div>
               <span className="rounded-full bg-surface-muted px-2 py-0.5 font-mono text-xs text-text-secondary">
-                {columnTasks.length}
+                {column.status === "DONE" ? completedCount : columnTasks.length}
               </span>
             </header>
-            <div
-              className={cn(
-                "grid gap-2",
-                column.status === "DONE" && "lg:grid-cols-3 lg:items-start",
-              )}
-            >
+            <div className="grid min-w-0 grid-cols-1 content-start gap-3">
               {columnTasks.map((task) => (
-                <KanbanTaskCard
-                  key={task.id}
-                  task={task}
-                  disabled={disabled || pending}
-                  dragging={draggedId === task.id}
-                  onDragStart={(event) => {
-                    event.dataTransfer.effectAllowed = "move";
-                    event.dataTransfer.setData("text/rudo-task", task.id);
-                    setDraggedId(task.id);
-                  }}
-                  onDragEnd={() => {
-                    setDraggedId(null);
-                    setOverStatus(null);
-                  }}
-                  onOpen={() => onOpen(task)}
-                  onMove={(status) => onMove(task, status)}
-                />
+                <div key={task.id} onDrop={(e) => dropTask(e, column.status, task.id)}>
+                  <KanbanTaskCard
+                    late={overdue(task, now)}
+                    task={task}
+                    disabled={disabled || pending}
+                    dragging={draggedId === task.id}
+                    onDragStart={(event) => {
+                      event.dataTransfer.effectAllowed = "move";
+                      event.dataTransfer.setData("text/rudo-task", task.id);
+                      setDraggedId(task.id);
+                    }}
+                    onDragEnd={() => {
+                      setDraggedId(null);
+                      setOverStatus(null);
+                    }}
+                    onOpen={() => onOpen(task)}
+                    onMove={(status) => onMove(task, status)}
+                  />
+                  {manual && task.permissions.canTransition && columnTasks.length > 1 && (
+                    <div className="mt-1 grid grid-cols-2 gap-1 text-xs lg:hidden">
+                      <AppButton
+                        variant="ghost"
+                        size="sm"
+                        className="min-h-11 px-1"
+                        disabled={disabled || pending || task === columnTasks[0]}
+                        onClick={() =>
+                          onMove(
+                            task,
+                            column.status,
+                            columnTasks[columnTasks.indexOf(task) - 1]?.id,
+                          )
+                        }
+                      >
+                        Move up
+                      </AppButton>
+                      <AppButton
+                        variant="ghost"
+                        size="sm"
+                        className="min-h-11 px-1"
+                        disabled={disabled || pending || task === columnTasks.at(-1)}
+                        onClick={() =>
+                          onMove(
+                            task,
+                            column.status,
+                            columnTasks[columnTasks.indexOf(task) + 2]?.id ?? null,
+                          )
+                        }
+                      >
+                        Move down
+                      </AppButton>
+                    </div>
+                  )}
+                </div>
               ))}
               {!columnTasks.length ? (
                 <div
                   className={cn(
                     "grid min-h-28 place-items-center rounded-md border border-dashed border-border p-4 text-center text-xs text-text-tertiary",
-                    column.status === "DONE" && "lg:col-span-3",
                   )}
                 >
                   <span>
@@ -765,8 +860,16 @@ function ProjectKanban({
   );
 }
 
+function canMoveTo(task: TaskDto, status: TaskStatus) {
+  if (task.status === status) return true;
+  if (task.status === "PENDING_REVIEW")
+    return status === "DONE" && Boolean(task.permissions.canApprove);
+  return status !== "DONE";
+}
+
 function KanbanTaskCard({
   task,
+  late,
   disabled,
   dragging,
   onDragStart,
@@ -777,6 +880,7 @@ function KanbanTaskCard({
   task: TaskDto;
   disabled: boolean;
   dragging: boolean;
+  late: boolean;
   onDragStart: (event: DragEvent<HTMLElement>) => void;
   onDragEnd: () => void;
   onOpen: () => void;
@@ -785,12 +889,14 @@ function KanbanTaskCard({
   const canMove = !disabled && task.permissions.canTransition;
   return (
     <article
+      data-overdue={late || undefined}
       data-reward={task.rewardId ? "true" : undefined}
       draggable={canMove}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       className={cn(
-        "group rounded-xl border border-border bg-surface p-3.5 shadow-[var(--shadow-surface)] transition-[border-color,box-shadow,transform,opacity] duration-150 hover:-translate-y-0.5 hover:border-quest-muted hover:shadow-[var(--shadow-raised)]",
+        "group neo-tile min-w-0 bg-surface-elevated p-3 transition-[border-color,box-shadow,transform,opacity] duration-150 hover:-translate-y-0.5 hover:border-quest-muted hover:shadow-[var(--shadow-raised)]",
+        late && "border-error bg-error-soft",
         dragging ? "scale-[0.98] opacity-45" : null,
       )}
     >
@@ -799,8 +905,8 @@ function KanbanTaskCard({
           className="mt-0.5 hidden size-4 shrink-0 text-text-tertiary sm:block sm:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
           aria-hidden="true"
         />
-        <button
-          type="button"
+        <AppButton
+          variant="plain"
           onClick={onOpen}
           className="min-h-11 min-w-0 flex-1 text-left"
         >
@@ -811,20 +917,27 @@ function KanbanTaskCard({
                 className="mt-0.5 size-4 shrink-0 text-quest"
               />
             ) : null}
-            <span className="line-clamp-2 break-words">{task.title}</span>
+            <BidiText className="line-clamp-2 min-w-0 flex-1 text-start [overflow-wrap:anywhere]">
+              {task.title}
+            </BidiText>
           </span>
           {task.description ? (
-            <span className="mt-1 line-clamp-2 text-xs leading-5 text-text-secondary">
+            <BidiText className="mt-1 line-clamp-2 whitespace-pre-line text-start text-xs leading-5 text-text-secondary">
               {task.description}
-            </span>
+            </BidiText>
           ) : null}
           <span className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
             <TaskClassification taskType={task.taskType} priority={task.priority} />
             <TaskDifficulty value={task.difficulty} />
             {task.rewardId ? <span className="text-xs text-brand">Reward</span> : null}
           </span>
-        </button>
+        </AppButton>
       </div>
+      {late && (
+        <p className="text-xs font-semibold text-error">
+          Overdue · {new Date(task.deadlineAt!).toLocaleString()}
+        </p>
+      )}
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-text-secondary">
         <span className="inline-flex items-center gap-1.5">
           <Calendar className="size-3.5" aria-hidden="true" />
@@ -870,142 +983,26 @@ function KanbanTaskCard({
           aria-label={`Move ${task.title}`}
         >
           {kanbanColumns
-            .filter((column) => column.status !== task.status)
+            .filter(
+              (column) => column.status !== task.status && canMoveTo(task, column.status),
+            )
             .map((column) => (
-              <button
+              <AppIconButton
                 key={column.status}
                 type="button"
                 title={`Move to ${column.title}`}
-                aria-label={`Move ${task.title} to ${column.title}`}
-                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-text-tertiary transition-colors hover:bg-quest-soft hover:text-quest disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-quest"
+                label={`Move ${task.title} to ${column.title}`}
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border-0 bg-transparent shadow-none text-text-secondary transition-colors hover:bg-quest-soft hover:text-quest disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-quest"
                 disabled={!canMove}
                 onClick={() => onMove(column.status)}
               >
                 <column.icon className="size-4" aria-hidden="true" />
-              </button>
+              </AppIconButton>
             ))}
         </div>
       </div>
     </article>
   );
-}
-
-/**
- * Purpose: Render an expandable/collapsible activity feed item.
- * Inputs: Activity event and today's date for routing.
- * Output: Accordion item with summary and expandable details.
- * Side effects: None.
- */
-function ActivityAccordionItem({
-  event,
-  todayDate,
-  timeZone,
-}: {
-  event: ActivityEventDto;
-  todayDate: string;
-  timeZone: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const href = event.task ? getTaskActivityHref(event.task, todayDate) : null;
-
-  return (
-    <article className="rounded-md border border-border bg-surface-muted/55 overflow-hidden">
-      <button
-        type="button"
-        onClick={() => setOpen(!open)}
-        aria-expanded={open}
-        className="w-full grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start p-3 text-left transition-colors duration-150 hover:bg-surface-muted/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-      >
-        <div className="min-w-0">
-          <p className="text-sm">
-            <span className="font-semibold">{event.actor?.displayName ?? "Someone"}</span>{" "}
-            {event.label}
-          </p>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <ChevronDown
-            className={`size-4 text-text-tertiary transition-transform duration-200 ${open ? "rotate-180" : ""}`}
-            aria-hidden="true"
-          />
-          <time
-            dateTime={event.createdAt}
-            className="font-mono text-xs text-text-tertiary whitespace-nowrap"
-          >
-            {formatRelativeDay(event.createdAt, todayDate)} ·{" "}
-            {new Date(event.createdAt).toLocaleString(undefined, { timeZone })}
-          </time>
-        </div>
-      </button>
-      <div
-        className={`grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}
-        aria-hidden={!open}
-        inert={!open}
-      >
-        <div className="min-h-0 overflow-hidden border-t border-border bg-surface p-3">
-          <div className="grid gap-2 text-sm">
-            {event.task && href ? (
-              <Link
-                href={href as Route}
-                aria-label={`Open task ${event.task.title}`}
-                className="flex min-h-11 min-w-0 items-center gap-2 rounded-md border border-border bg-surface px-3 text-sm font-semibold text-text-primary transition-colors hover:border-brand-muted hover:bg-brand-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-              >
-                <ListTodo className="size-4 shrink-0 text-brand" aria-hidden="true" />
-                <span className="min-w-0 break-words">{event.task.title}</span>
-              </Link>
-            ) : null}
-            <dl className="grid grid-cols-2 gap-1 text-xs text-text-secondary">
-              <dt>Event type</dt>
-              <dd className="font-mono">{event.eventType}</dd>
-              <dt>Event ID</dt>
-              <dd className="font-mono">{event.id}</dd>
-              {event.projectId && (
-                <>
-                  <dt>Project ID</dt>
-                  <dd className="font-mono">{event.projectId}</dd>
-                </>
-              )}
-              {event.task && (
-                <>
-                  <dt>Task ID</dt>
-                  <dd className="font-mono">{event.task.id}</dd>
-                  <dt>Scheduled</dt>
-                  <dd className="font-mono">{event.task.scheduledDate}</dd>
-                </>
-              )}
-            </dl>
-          </div>
-        </div>
-      </div>
-    </article>
-  );
-}
-
-function getTaskActivityHref(
-  task: NonNullable<ActivityEventDto["task"]>,
-  todayDate: string,
-): string {
-  const taskId = encodeURIComponent(task.id);
-  if (task.archivedAt) return `/task-history?view=archived&task=${taskId}`;
-  if (task.scheduledDate < todayDate) {
-    return `/task-history?view=missed&task=${taskId}`;
-  }
-  return `/weekly?date=${task.scheduledDate}&task=${taskId}`;
-}
-
-function formatRelativeDay(date: string, todayDate: string): string {
-  const eventDate = new Date(date);
-  const today = new Date(todayDate);
-  const diff = Math.floor(
-    (eventDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24),
-  );
-  if (diff === 0) return "Today";
-  if (diff === -1) return "Yesterday";
-  // In activity feed contexts, events are typically historical.
-  // Use past-oriented phrasing for recent past events.
-  if (diff < -1 && diff >= -6) return `${Math.abs(diff)} days ago`;
-  // For future events (rare in activity feeds), use neutral phrasing.
-  if (diff > 0 && diff <= 6) return `In ${diff} days`;
-  return eventDate.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
 /**
@@ -1279,37 +1276,9 @@ function ArchivedTaskRow({
   onOpen: (task: TaskDto) => void;
   onRestore: (task: TaskDto) => void;
 }) {
-  const formatDate = (dateString: string | null | undefined) => {
-    if (!dateString) return "";
-    return new Date(dateString).toLocaleString();
-  };
-
   return (
-    <article className="grid gap-2 rounded-lg border border-border bg-surface p-3 shadow-[var(--shadow-surface)] sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center opacity-80">
-      <button
-        type="button"
-        onClick={() => onOpen(task)}
-        className="min-w-0 rounded-md text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-      >
-        <span className="block break-words text-sm font-semibold">{task.title}</span>
-        <TaskClassification
-          taskType={task.taskType}
-          priority={task.priority}
-          className="mt-1"
-        />
-        <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-text-secondary">
-          <Archive className="size-3.5" aria-hidden="true" />
-          Archived {formatDate(task.archivedAt)}
-          <span>·</span>
-          <Calendar className="size-3.5" aria-hidden="true" />
-          Completed {formatDate(task.completedAt)}
-          <span>·</span>
-          <User className="size-3.5" aria-hidden="true" />
-          {task.assignee?.displayName ?? "Unassigned"}
-          <span>·</span>
-          <span>{task.status.replace("_", " ")}</span>
-        </span>
-      </button>
+    <article className="grid min-w-0 grid-cols-1 items-center gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+      <TaskSummary task={task} onOpen={onOpen} kind="archived" />
       <div className="flex flex-wrap items-center gap-2 sm:justify-end">
         <AppButton
           size="sm"
