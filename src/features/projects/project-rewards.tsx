@@ -2,7 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Gift, Plus } from "lucide-react";
+import { AppPanel, MetricGrid } from "@/components/ui/app-panel";
+import { AppProgress } from "@/components/ui/app-progress";
+import { AppSelect } from "@/components/ui/app-select";
+import { AppCheckbox } from "@/components/ui/app-checkbox";
+import { AppDisclosure } from "@/components/ui/app-disclosure";
+import { Gift, Wallet } from "lucide-react";
 import { AppButton } from "@/components/ui/app-button";
 import { AppDialog } from "@/components/ui/app-dialog";
 import { AppDatePicker } from "@/components/ui/app-date-picker";
@@ -25,7 +30,11 @@ export function ProjectRewards({
   tasks,
   canManage,
   disabled,
+  open,
+  setOpen,
 }: {
+  open: boolean;
+  setOpen: (open: boolean) => void;
   projectId: string;
   tasks: TaskDto[];
   canManage: boolean;
@@ -37,7 +46,7 @@ export function ProjectRewards({
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
-  const [open, setOpen] = useState(false);
+
   const query = useQuery({
     queryKey: ["project-rewards", projectId],
     queryFn: ({ signal }) =>
@@ -52,6 +61,8 @@ export function ProjectRewards({
         "activity",
         "task",
         "task-history",
+        "task-reward",
+        "executive",
         "project-archived-tasks",
       ].map((key) => client.invalidateQueries({ queryKey: [key] })),
     );
@@ -77,23 +88,29 @@ export function ProjectRewards({
       void refresh();
     },
   });
+  const allocation = useMutation({
+    mutationFn: (input: { reward: TaskRewardDto; taskId: string; amount: number }) =>
+      apiMutation("patch", `/api/projects/${projectId}/rewards/ledger`, {
+        action: "allocate",
+        rewardId: input.reward.id,
+        version: input.reward.version,
+        taskId: input.taskId,
+        amount: input.amount,
+      }),
+    onSuccess: refresh,
+    onError: (e) => AppToast(normalizeApiClientError(e).message, "error"),
+  });
   return (
-    <section className="app-card min-w-0 p-4" aria-label="Task rewards">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="flex items-center gap-2 text-sm font-semibold">
-          <Gift className="size-4 text-brand" aria-hidden="true" /> Task rewards
-        </h2>
-        {canManage ? (
-          <AppButton
-            size="sm"
-            variant="secondary"
-            disabled={disabled}
-            onClick={() => setOpen(true)}
-          >
-            <Plus className="size-4" aria-hidden="true" /> Add reward
-          </AppButton>
-        ) : null}
-      </div>
+    <AppPanel
+      title="Task rewards"
+      icon={<Gift className="size-5" />}
+      action={
+        <span className="rounded-md bg-brand-soft px-3 py-1 text-xs font-bold text-brand">
+          {query.data?.length ?? 0} rewards
+        </span>
+      }
+    >
+      <Ledger projectId={projectId} canManage={canManage && !disabled} />
       {query.isError ? (
         <div className="mt-3 flex items-center justify-between gap-2 text-sm text-error">
           Rewards unavailable{" "}
@@ -109,69 +126,127 @@ export function ProjectRewards({
       ) : null}
       {query.data?.length === 0 ? (
         <p className="mt-2 text-xs leading-5 text-text-secondary">
-          One shared goal. A total reward when every selected task is completed and
-          approved on time.
+          No reward allocations yet.
         </p>
       ) : null}
-      <div className="mt-3 grid gap-2">
+      <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-2">
         {query.data?.map((reward) => {
           const expired =
             reward.status === "ACTIVE" && now > new Date(reward.deadline).getTime();
           return (
             <article
               key={reward.id}
-              className="grid min-w-0 gap-3 rounded-lg border border-border p-3 sm:grid-cols-[minmax(0,1fr)_auto]"
+              className="neo-tile grid min-w-0 grid-cols-1 gap-3 p-4"
               data-reward={reward.status === "ACTIVE" ? "true" : undefined}
             >
               <div className="min-w-0">
                 <h3 className="truncate text-sm font-semibold" title={reward.title}>
                   <BidiText>{reward.title}</BidiText>
                 </h3>
-                <p className="mt-1 text-lg font-semibold tabular-nums">
+                <p className="mt-2 text-xl font-bold tabular-nums">
                   {reward.amountToman.toLocaleString()}{" "}
                   <span className="text-xs font-normal text-text-secondary">
                     toman total
                   </span>
                 </p>
-                <p className="mt-1 text-xs leading-5 text-text-secondary">
+                <p className="mt-3 text-xs leading-5 text-text-secondary">
                   {reward.completedCount}/{reward.taskIds.length} complete · Due{" "}
                   {new Date(reward.deadline).toLocaleString()}
                 </p>
                 <p className="mt-1 text-xs font-medium text-brand">
-                  {expired
-                    ? "Deadline passed"
-                    : reward.status === "APPROVED"
-                      ? "Approved · eligible for reward"
-                      : reward.status === "CANCELLED"
-                        ? "Cancelled"
-                        : "Awaiting completion and admin approval"}
+                  {reward.perTask && reward.earnedCount === reward.taskIds.length
+                    ? "Recorded in internal ledger"
+                    : expired
+                      ? "Deadline passed"
+                      : reward.status === "APPROVED"
+                        ? "Approved · eligible for reward"
+                        : reward.status === "CANCELLED"
+                          ? "Cancelled"
+                          : reward.perTask
+                            ? `${reward.earnedCount ?? 0} earned entries`
+                            : "Awaiting completion and admin approval"}
                 </p>
-                <details className="mt-2 text-xs text-text-secondary">
-                  <summary className="cursor-pointer py-1">Included tasks</summary>
+                <AppProgress
+                  className="mt-3 bg-surface"
+                  label={reward.title + " progress"}
+                  value={
+                    reward.taskIds.length
+                      ? (reward.completedCount / reward.taskIds.length) * 100
+                      : 0
+                  }
+                />
+                <AppDisclosure className="mt-2" label="Included tasks">
                   <ul className="mt-1 grid gap-1">
                     {reward.taskIds.map((id) => (
-                      <li key={id} className="break-words">
+                      <li
+                        key={id}
+                        className="grid min-w-0 gap-2 border-t border-border py-3 text-sm [overflow-wrap:anywhere]"
+                      >
                         {reward.includedTasks.find((task) => task.id === id)?.title ??
                           "Task outside the current board"}
+                        {reward.perTask && reward.allocations && (
+                          <span> · {reward.allocations[id]?.toLocaleString()} toman</span>
+                        )}
+                        {canManage &&
+                          reward.status === "ACTIVE" &&
+                          reward.perTask &&
+                          reward.allocations && (
+                            <form
+                              className="flex flex-wrap items-end gap-2"
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                allocation.mutate({
+                                  reward,
+                                  taskId: id,
+                                  amount: Number(
+                                    new FormData(e.currentTarget).get("amount"),
+                                  ),
+                                });
+                              }}
+                            >
+                              <AppInput
+                                key={reward.version}
+                                label="Allocation (toman)"
+                                name="amount"
+                                type="number"
+                                step={1}
+                                min={1}
+                                max={1e12}
+                                required
+                                defaultValue={reward.allocations[id]}
+                              />
+                              <AppButton
+                                size="sm"
+                                type="submit"
+                                disabled={disabled || allocation.isPending}
+                              >
+                                Update allocation
+                              </AppButton>
+                            </form>
+                          )}
                       </li>
                     ))}
                   </ul>
-                </details>
+                </AppDisclosure>
               </div>
-              {canManage && reward.status === "ACTIVE" ? (
+              {canManage &&
+              reward.status === "ACTIVE" &&
+              (!reward.perTask || !reward.earnedCount) ? (
                 <div className="flex items-center gap-2 sm:self-center">
-                  <AppButton
-                    size="sm"
-                    disabled={
-                      disabled ||
-                      action.isPending ||
-                      expired ||
-                      reward.completedCount !== reward.taskIds.length
-                    }
-                    onClick={() => action.mutate({ reward, action: "approve" })}
-                  >
-                    Approve reward
-                  </AppButton>
+                  {!reward.perTask && (
+                    <AppButton
+                      size="sm"
+                      disabled={
+                        disabled ||
+                        action.isPending ||
+                        expired ||
+                        reward.completedCount !== reward.taskIds.length
+                      }
+                      onClick={() => action.mutate({ reward, action: "approve" })}
+                    >
+                      Approve reward
+                    </AppButton>
+                  )}
                   <AppButton
                     size="sm"
                     variant="ghost"
@@ -195,7 +270,7 @@ export function ProjectRewards({
           onSaved={refresh}
         />
       ) : null}
-    </section>
+    </AppPanel>
   );
 }
 
@@ -214,6 +289,8 @@ function RewardForm({
   onSaved: () => Promise<void>;
 }) {
   const [title, setTitle] = useState("");
+  const [custom, setCustom] = useState(false);
+  const [amounts, setAmounts] = useState<Record<string, string>>({});
   const [amount, setAmount] = useState("");
   const [deadline, setDeadline] = useState("");
   const [deadlineTime, setDeadlineTime] = useState("12:00");
@@ -243,18 +320,27 @@ function RewardForm({
         className="grid gap-4"
         onSubmit={(event) => {
           event.preventDefault();
-          if (disabled || create.isPending || selected.size < 2) return;
+          if (disabled || create.isPending || selected.size < 1) return;
           create.mutate({
             title,
-            amountToman: Number(amount),
+            perTask: true,
+            amountToman: custom
+              ? [...selected.keys()].reduce(
+                  (sum, id) => sum + Number(amounts[id] ?? 0),
+                  0,
+                )
+              : Number(amount),
             deadline: new Date(`${deadline}T${deadlineTime}`).toISOString(),
-            tasks: Array.from(selected, ([id, version]) => ({ id, version })),
+            tasks: Array.from(selected, ([id, version]) => ({
+              id,
+              version,
+              amountToman: custom ? Number(amounts[id]) : undefined,
+            })),
           });
         }}
       >
         <p className="text-sm leading-6 text-text-secondary">
-          The total is earned only after an admin approves every selected task before the
-          deadline. Payment is handled outside the app.
+          Each eligible approval records a whole-toman entry in the internal ledger.
         </p>
         <AppInput
           label="Reward title"
@@ -264,17 +350,28 @@ function RewardForm({
           onChange={(event) => setTitle(event.target.value)}
           disabled={create.isPending}
         />
-        <AppInput
-          label="Total amount (toman)"
-          type="number"
-          min={1}
-          max={1_000_000_000_000}
-          step={1}
-          required
-          value={amount}
-          onChange={(event) => setAmount(event.target.value)}
-          disabled={create.isPending}
+        <AppSelect
+          label="Allocation method"
+          value={custom ? "custom" : "equal"}
+          onValueChange={(value) => setCustom(value === "custom")}
+          options={[
+            { value: "equal", label: "Split total equally" },
+            { value: "custom", label: "Set each task amount" },
+          ]}
         />
+        {!custom && (
+          <AppInput
+            label="Total amount (toman)"
+            type="number"
+            min={1}
+            max={1_000_000_000_000}
+            step={1}
+            required
+            value={amount}
+            onChange={(event) => setAmount(event.target.value)}
+            disabled={create.isPending}
+          />
+        )}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <AppDatePicker
             label="Approval date"
@@ -295,45 +392,232 @@ function RewardForm({
         </div>
         <fieldset disabled={create.isPending} className="min-w-0">
           <legend className="mb-2 text-sm font-medium">
-            Select tasks · {selected.size} selected (2–100)
+            Select tasks · {selected.size} selected (1–100)
           </legend>
           <div className="max-h-60 overflow-y-auto rounded-lg border border-border divide-y divide-border">
             {available.map((task) => (
-              <label
-                key={task.id}
-                className="flex min-h-11 cursor-pointer items-center gap-3 p-3 text-sm hover:bg-surface-muted"
-              >
-                <input
-                  type="checkbox"
-                  className="size-4 shrink-0 accent-[var(--brand)]"
+              <div key={task.id}>
+                <AppCheckbox
+                  label={task.title}
                   checked={selected.has(task.id)}
-                  disabled={!selected.has(task.id) && selected.size >= 100}
-                  onChange={(event) =>
+                  disabled={
+                    create.isPending || (!selected.has(task.id) && selected.size >= 100)
+                  }
+                  onCheckedChange={(checked) =>
                     setSelected((current) => {
                       const next = new Map(current);
-                      if (event.target.checked) next.set(task.id, task.version);
+                      if (checked === true) next.set(task.id, task.version);
                       else next.delete(task.id);
                       return next;
                     })
                   }
                 />
-                <BidiText className="min-w-0 break-words">{task.title}</BidiText>
-              </label>
+                {custom && selected.has(task.id) && (
+                  <AppInput
+                    label={task.title + " (toman)"}
+                    type="number"
+                    min={1}
+                    max={1e12}
+                    step={1}
+                    required
+                    value={amounts[task.id] ?? ""}
+                    onChange={(e) =>
+                      setAmounts({ ...amounts, [task.id]: e.target.value })
+                    }
+                  />
+                )}
+              </div>
             ))}
           </div>
-          {available.length < 2 ? (
+          {available.length < 1 ? (
             <p className="mt-2 text-sm text-text-secondary">
-              Create at least two unfinished tasks without an existing reward.
+              Create an unfinished task without an existing reward.
             </p>
           ) : null}
         </fieldset>
         <AppButton
           type="submit"
-          disabled={disabled || create.isPending || selected.size < 2}
+          disabled={disabled || create.isPending || selected.size < 1}
         >
           {create.isPending ? "Creating…" : `Create reward for ${selected.size} tasks`}
         </AppButton>
       </form>
     </AppDialog>
+  );
+}
+
+type LedgerData = {
+  budget: number;
+  configuredBudget: number | null;
+  allocated: number;
+  earned: number;
+  remaining: number;
+  unallocated: number;
+  eligible: number;
+  completed: number;
+  items: {
+    taskId: string;
+    title: string;
+    net: number;
+    approvedBy: string;
+    earnedAt: string;
+  }[];
+  adjustments: { id: string; taskId: string; deltaToman: number; reason: string }[];
+};
+function Ledger({ projectId, canManage }: { projectId: string; canManage: boolean }) {
+  const url = `/api/projects/${projectId}/rewards/ledger`,
+    client = useQueryClient();
+  const query = useQuery({
+    queryKey: ["project-rewards", projectId, "ledger"],
+    queryFn: ({ signal }) => apiGet<LedgerData>(url, signal),
+  });
+  const mutation = useMutation({
+    mutationFn: (body: Record<string, unknown>) => apiMutation("patch", url, body),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["project-rewards", projectId] });
+      for (const key of ["activity", "executive", "task-reward", "task-activity"])
+        void client.invalidateQueries({ queryKey: [key] });
+    },
+    onError: (e) => AppToast(normalizeApiClientError(e).message, "error"),
+  });
+  const [correctionId, setCorrectionId] = useState(() => crypto.randomUUID());
+  const [entry, setEntry] = useState("");
+  const ledger = query.data;
+  if (!ledger)
+    return query.isError ? <p role="alert">Internal ledger unavailable.</p> : null;
+  return (
+    <>
+      <MetricGrid
+        items={[
+          { label: "Budget · toman", value: ledger.budget.toLocaleString() },
+          {
+            label: "Allocated",
+            value: ledger.allocated.toLocaleString(),
+            tone: "bg-info-soft text-info border-info/35",
+          },
+          {
+            label: "Earned",
+            value: ledger.earned.toLocaleString(),
+            tone: "bg-success-soft text-success border-success/35",
+          },
+          {
+            label: "Remaining",
+            value: ledger.remaining.toLocaleString(),
+            tone: "bg-warning-soft text-warning border-warning/35",
+          },
+        ]}
+      />
+      <AppDisclosure
+        className="rounded-lg border-2 border-border bg-surface-muted/60 p-2"
+        label={
+          <>
+            <Wallet className="size-4 text-brand" />
+            Internal ledger · {ledger.earned.toLocaleString()} toman earned
+          </>
+        }
+      >
+        <div className="grid min-w-0 grid-cols-1 gap-3 px-2 pb-2">
+          <p className="text-sm text-text-secondary">
+            {ledger.unallocated.toLocaleString()} unallocated · {ledger.completed} of{" "}
+            {ledger.eligible} eligible tasks completed
+          </p>
+          {canManage && (
+            <form
+              className="flex flex-wrap items-end gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                mutation.mutate({
+                  action: "budget",
+                  amount: Number(new FormData(e.currentTarget).get("budget")),
+                  previous: ledger.configuredBudget,
+                });
+              }}
+            >
+              <AppInput
+                key={ledger.budget}
+                label="Project budget (toman)"
+                name="budget"
+                type="number"
+                min={ledger.allocated}
+                step={1}
+                defaultValue={ledger.budget}
+                required
+              />
+              <AppButton type="submit" disabled={mutation.isPending}>
+                Set budget
+              </AppButton>
+            </form>
+          )}
+          {ledger.items.map((item) => (
+            <p key={item.taskId} className="break-words text-sm">
+              {item.title} · {item.net.toLocaleString()} toman ·{" "}
+              {new Date(item.earnedAt).toLocaleString()}
+            </p>
+          ))}
+          {ledger.adjustments.map((a) => (
+            <p key={a.id} className="text-xs">
+              Correction · {a.deltaToman.toLocaleString()} toman · {a.reason}
+            </p>
+          ))}
+          {canManage && ledger.items.length > 0 && (
+            <form
+              className="grid items-end gap-3 sm:grid-cols-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const form = e.currentTarget,
+                  fields = new FormData(form);
+                mutation.mutate(
+                  {
+                    action: "adjust",
+                    id: correctionId,
+                    taskId: fields.get("taskId"),
+                    delta: Number(fields.get("delta")),
+                    reason: fields.get("reason"),
+                  },
+                  {
+                    onSuccess: () => {
+                      setCorrectionId(crypto.randomUUID());
+                      setEntry("");
+                      form.reset();
+                    },
+                  },
+                );
+              }}
+            >
+              <AppSelect
+                name="taskId"
+                label="Earned entry"
+                value={
+                  ledger.items.some((item) => item.taskId === entry)
+                    ? entry
+                    : (ledger.items[0]?.taskId ?? "")
+                }
+                onValueChange={setEntry}
+                options={ledger.items.map((item) => ({
+                  value: item.taskId,
+                  label: item.title,
+                }))}
+              />
+              <AppInput
+                label="Correction (signed toman)"
+                name="delta"
+                type="number"
+                step={1}
+                required
+              />
+              <AppInput
+                label="Correction reason"
+                name="reason"
+                maxLength={500}
+                required
+              />
+              <AppButton type="submit" disabled={mutation.isPending}>
+                Record correction
+              </AppButton>
+            </form>
+          )}
+        </div>
+      </AppDisclosure>
+    </>
   );
 }
