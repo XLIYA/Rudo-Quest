@@ -60,7 +60,7 @@ test.describe("local collaborative project lifecycle", () => {
 
     const collaboratorContext = await browser.newContext({ baseURL });
     const collaboratorPage = await collaboratorContext.newPage();
-    const collaboratorBrowserAudit = monitorBrowserErrors(collaboratorPage);
+    const collaboratorBrowserAudit = await monitorBrowserErrors(collaboratorPage);
     page.setDefaultTimeout(20_000);
     collaboratorPage.setDefaultTimeout(20_000);
     page.setDefaultNavigationTimeout(30_000);
@@ -153,7 +153,7 @@ test.describe("local collaborative project lifecycle", () => {
       );
       await collaboratorPage.getByRole("button", { name: "Accept invitation" }).click();
       const acceptResponse = await acceptResponsePromise;
-      expect(acceptResponse.status(), await acceptResponse.text()).toBe(200);
+      expect(acceptResponse.status()).toBe(200);
       await expect(collaboratorPage).toHaveURL(new RegExp(`/projects/${projectId}$`), {
         timeout: 20_000,
       });
@@ -256,21 +256,92 @@ test.describe("local collaborative project lifecycle", () => {
       expect((await startResponsePromise).status()).toBe(200);
       await expect(taskSheet.getByText("IN PROGRESS", { exact: true })).toBeVisible();
 
-      const completeResponsePromise = collaboratorPage.waitForResponse(
-        (response) =>
-          new URL(response.url()).pathname === `/api/tasks/${taskId}/complete`,
+      const submitted = collaboratorPage.waitForResponse(
+        (r) =>
+          new URL(r.url()).pathname === `/api/tasks/${taskId}/move` &&
+          r.request().method() === "POST",
       );
-      await taskSheet.getByRole("button", { name: "Complete", exact: true }).click();
-      expect((await completeResponsePromise).status()).toBe(200);
-      await expect(taskSheet.getByText("DONE", { exact: true })).toBeVisible();
-
-      const reopenResponsePromise = collaboratorPage.waitForResponse(
-        (response) => new URL(response.url()).pathname === `/api/tasks/${taskId}/reopen`,
+      await taskSheet
+        .getByRole("button", { name: "Pending Review", exact: true })
+        .click();
+      expect((await submitted).status()).toBe(200);
+      await expect(taskSheet.getByRole("button", { name: "Approve task" })).toHaveCount(
+        0,
       );
-      await taskSheet.getByRole("button", { name: "Reopen", exact: true }).click();
-      expect((await reopenResponsePromise).status()).toBe(200);
-      await expect(taskSheet.getByText("IN PROGRESS", { exact: true })).toBeVisible();
+      const memberHeaders = { origin: new URL(baseURL!).origin };
+      const reviewState = (
+        await (await collaboratorPage.request.get(`/api/tasks/${taskId}`)).json()
+      ).data;
+      expect(
+        (
+          await collaboratorPage.request.post(`/api/tasks/${taskId}/complete`, {
+            headers: memberHeaders,
+            data: { version: reviewState.version },
+          })
+        ).status(),
+      ).toBe(403);
+      await page.goto(`/tasks/${taskId}`);
+      const ownerSheet = page.getByRole("dialog", { name: "Task details" });
+      await ownerSheet
+        .getByLabel("Reason for rejection")
+        .fill("Clarify acceptance notes");
+      await ownerSheet.getByRole("button", { name: "Reject review" }).click();
+      await expect(ownerSheet.getByText("IN PROGRESS", { exact: true })).toBeVisible();
+      await collaboratorPage.reload();
+      await taskSheet
+        .getByRole("button", { name: "Pending Review", exact: true })
+        .click();
+      await expect(taskSheet.getByText("PENDING REVIEW", { exact: true })).toBeVisible();
+      await page.reload();
+      await ownerSheet.getByRole("button", { name: "Approve task" }).click();
+      await expect(ownerSheet.getByText("DONE", { exact: true })).toBeVisible();
+      await collaboratorPage.reload();
+      await expect(taskSheet.getByRole("button", { name: "Reopen" })).toHaveCount(0);
+      const doneState = (
+        await (await collaboratorPage.request.get(`/api/tasks/${taskId}`)).json()
+      ).data;
+      expect(
+        (
+          await collaboratorPage.request.post(`/api/tasks/${taskId}/reopen`, {
+            headers: memberHeaders,
+            data: { version: doneState.version },
+          })
+        ).status(),
+      ).toBe(403);
+      const reportUrl = "/api/dashboard/executive?projectId=" + projectId;
+      const roleUrl = "/api/projects/" + projectId + "/members/" + collaboratorUserId;
+      const report = async () => {
+        const response = await collaboratorPage.request.get(reportUrl);
+        expect(response.status()).toBe(200);
+        return (await response.json()).data;
+      };
+      expect(await report()).toMatchObject({
+        workload: [],
+        members: [],
+        activity: { items: [] },
+      });
+      const promotion = { headers: memberHeaders, data: { role: "SENIOR_MANAGER" } };
+      expect((await collaboratorPage.request.patch(roleUrl, promotion)).status()).toBe(
+        403,
+      );
+      expect((await page.request.patch(roleUrl, promotion)).status()).toBe(200);
+      const managed = await report();
+      expect(managed.workload).toContainEqual(
+        expect.objectContaining({ projectId, completed: 1 }),
+      );
+      expect(managed.members).toHaveLength(2);
+      expect(managed.activity.items.length).toBeGreaterThan(0);
+      await collaboratorPage.reload();
+      await expect(taskSheet.getByRole("button", { name: "Reopen" })).toBeVisible();
+      const reopen = page.waitForResponse(
+        (r) =>
+          r.request().method() === "POST" && r.url().endsWith(`/tasks/${taskId}/reopen`),
+      );
+      await ownerSheet.getByRole("button", { name: "Reopen" }).click();
+      expect((await reopen).status()).toBe(200);
+      await expect(ownerSheet.getByText("PENDING REVIEW", { exact: true })).toBeVisible();
     } finally {
+      await page.goto("/projects");
       collaboratorBrowserAudit.assertClean();
       await collaboratorContext.close();
       if (projectId) {
