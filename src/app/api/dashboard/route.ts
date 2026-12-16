@@ -7,7 +7,7 @@ import { getDashboard } from "@/server/services/dashboard-service";
 
 /**
  * Purpose: Return server-side dashboard aggregates.
- * Inputs: from and to query date bounds.
+ * Inputs: Date bounds and optional heatmap-only view.
  * Output: Today, progress, heatmap, and project snapshot widgets.
  * Side effects: Reads aggregate repositories.
  */
@@ -17,6 +17,8 @@ export async function GET(request: NextRequest) {
     const query = dashboardQuerySchema.parse(
       Object.fromEntries(request.nextUrl.searchParams),
     );
-    return apiSuccess(await getDashboard(user.id, query.from, query.to), { requestId });
+    return apiSuccess(await getDashboard(user.id, query.from, query.to, query.view), {
+      requestId,
+    });
   });
 }

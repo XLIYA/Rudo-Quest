@@ -87,6 +87,7 @@ export function ActivityFeedItem({
       </AppButton>
       {task && href && (
         <Link
+          prefetch={false}
           href={href as Route}
           aria-label={`Open task ${task.title}`}
           className="mt-2 flex min-h-11 items-center gap-2 rounded-md border border-border bg-surface px-3 text-sm font-semibold hover:border-brand hover:text-brand"

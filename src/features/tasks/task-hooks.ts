@@ -28,12 +28,13 @@ export function useWeekTasks(weekStart: string) {
 
 /**
  * Purpose: Fetch all incomplete tasks assigned to the current user.
- * Inputs: None.
+ * Inputs: Whether the sidebar is displaying the assigned list.
  * Output: TanStack Query result for visible assigned task DTOs.
- * Side effects: Performs browser HTTP GET.
+ * Side effects: Fetches on expansion when cached data is stale.
  */
-export function useAssignedTasks() {
+export function useAssignedTasks(enabled: boolean) {
   return useQuery({
+    enabled,
     queryKey: queryKeys.assignedTasks,
     queryFn: ({ signal }) => apiGet<TaskDto[]>("/api/tasks/assigned", signal),
   });
@@ -137,8 +138,6 @@ export function useCreateTask(weekStart: string) {
         void queryClient.invalidateQueries({ queryKey: [key] });
       void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       void queryClient.invalidateQueries({ queryKey: ["task-history"] });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
-      void queryClient.invalidateQueries({ queryKey: ["project"] });
     },
   });
 }

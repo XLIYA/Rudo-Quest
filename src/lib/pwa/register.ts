@@ -58,5 +58,9 @@ export function registerSerwist(options?: {
     if (updateActivationRequested) window.location.reload();
   });
 
-  void serwist.register();
+  // Privacy settings can expose the API but reject registration. Online routes
+  // still work in that case, without an unhandled promise rejection.
+  void serwist.register().catch(() => {
+    console.warn("Offline caching is unavailable in this browser.");
+  });
 }

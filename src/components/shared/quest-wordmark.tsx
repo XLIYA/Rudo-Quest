@@ -1,3 +1,4 @@
+import { RudoFigure } from "./rudo-figure";
 import { cn } from "@/lib/utils/cn";
 
 /** Purpose: Render the Quest header signature with the Rudo figure inside Q. Inputs: Optional size and color classes. Output: Scalable outlined lettering. Side effects: None. */
@@ -11,14 +12,10 @@ export function QuestWordmark({ className }: { className?: string }) {
       fill="currentColor"
     >
       <path
-        className="fill-brand"
+        fill="var(--logo-orange)"
         d="M44.5 23a21.5 21.5 0 1 0-13 19.75L36 49H47L38.4 37.9A21.4 21.4 0 0 0 44.5 23Z"
       />
-      <path
-        fill="white"
-        transform="translate(6.7 6.7) scale(.047)"
-        d="M158 16 288 228 339 27 386 193 501 22 475 209 550 164 489 267 676 225 474 402 591 503 420 470 415 495 Q445 508 433 528 L406 560 499 658 Q350 742 202 658 L294 560 Q246 532 301 516 L279 506 230 555 243 470 84 488 202 397 7 268 190 269 134 194 203 228Z"
-      />
+      <RudoFigure fill="white" transform="translate(6.7 6.7) scale(.047)" />
       <g transform="translate(8 0) skewX(-11)">
         <path d="M44 11.5h8.5v17.2q0 5.9 5.4 5.9c4.1 0 7.1-3.1 7.1-8.1v-15h8.5V41h-8.2v-3.7C62.8 40.5 59.6 42 55 42c-7.2 0-11-4.1-11-11.9Z" />
         <path

@@ -1,17 +1,24 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Play, Pause, RotateCcw } from "lucide-react";
+import { Play, Pause, RotateCcw, LoaderCircle } from "lucide-react";
 import { AppIconButton } from "./app-icon-button";
 import { AppButton } from "./app-button";
-import { AppInput } from "./app-input";
-import { AudioLines } from "lucide-react";
+import { AppSlider } from "./app-slider";
 
 function clock(seconds: number) {
   return (
     Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0")
   );
 }
-/** Purpose: Play a draft or an attached voice note with the same controls. Inputs: File or signed URL, accessible label and optional retry. Output: Audio transport. Side effects: Releases local object URLs on teardown. */
+
+const speeds = [1, 1.25, 1.5, 2];
+let active: HTMLAudioElement | null = null;
+
+/** Purpose: Play a private draft or attached recording with a shared transport.
+ * Inputs: Local file or signed URL, accessible label and optional URL renewal.
+ * Output: Custom seek, replay, speed, time and playback controls.
+ * Side effects: Pauses other voice players and releases local media on teardown.
+ */
 export function VoicePlayer({
   label,
   src,
@@ -25,83 +32,145 @@ export function VoicePlayer({
   const [playing, setPlaying] = useState(false),
     [elapsed, setElapsed] = useState(0),
     [duration, setDuration] = useState(0),
-    [failed, setFailed] = useState(false);
+    [failed, setFailed] = useState(false),
+    [waiting, setWaiting] = useState(false),
+    [speed, setSpeed] = useState(1);
   useEffect(() => {
-    const audio = ref.current;
-    if (!audio) return;
+    const audio = ref.current!;
     const url = typeof src === "string" ? src : URL.createObjectURL(src);
     audio.src = url;
     return () => {
+      if (active === audio) active = null;
       audio.pause();
+      audio.removeAttribute("src");
       if (typeof src !== "string") URL.revokeObjectURL(url);
     };
   }, [src]);
+
   function play(restart = false) {
     const audio = ref.current;
     if (!audio) return;
-    if (restart) audio.currentTime = 0;
-    if (!restart && !audio.paused) audio.pause();
-    else void audio.play().catch(() => setFailed(true));
+    if (!restart && !audio.paused) {
+      audio.pause();
+      return;
+    }
+    if (audio.error) audio.load();
+    if (restart || audio.ended) audio.currentTime = 0;
+    audio.playbackRate = speed;
+    void audio.play().catch((error: unknown) => {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      setFailed(true);
+      setWaiting(false);
+      setPlaying(false);
+    });
+  }
+  function readDuration(audio: HTMLAudioElement) {
+    // MediaRecorder WebM files can omit duration. Use the actual buffered end when loaded.
+    if (Number.isFinite(audio.duration)) setDuration(audio.duration);
+    else if (audio.buffered.length)
+      setDuration(audio.buffered.end(audio.buffered.length - 1));
   }
   return (
     <div
+      dir="ltr"
       role="group"
       aria-label={label}
-      className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-lg border-2 border-border bg-surface p-2"
-      dir="ltr"
+      className="@container min-w-0 rounded-lg border-2 border-border bg-surface p-2"
     >
-      <audio
-        hidden
-        ref={ref}
-        preload="metadata"
-        onPlay={() => {
-          setPlaying(true);
-          setFailed(false);
-        }}
-        onPause={() => setPlaying(false)}
-        onError={() => setFailed(true)}
-        onTimeUpdate={(e) => setElapsed(e.currentTarget.currentTime)}
-        onDurationChange={(e) => {
-          if (Number.isFinite(e.currentTarget.duration))
-            setDuration(e.currentTarget.duration);
-        }}
-        onEnded={(e) => {
-          setPlaying(false);
-          setDuration(e.currentTarget.currentTime);
-        }}
-      />
-      <AppIconButton
-        label={playing ? "Pause voice note" : "Play voice note"}
-        className="bg-brand text-quest-contrast"
-        onClick={() => play()}
-      >
-        {playing ? <Pause className="size-4" /> : <Play className="size-4" />}
-      </AppIconButton>
-      <div className="grid min-w-0 gap-1">
-        {duration > 0 ? (
-          <AppInput
-            aria-label="Seek voice note"
-            type="range"
-            min={0}
-            max={duration}
-            step={0.05}
-            value={Math.min(duration, elapsed)}
-            onChange={(e) => {
-              if (ref.current) ref.current.currentTime = Number(e.target.value);
+      <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 @min-[26rem]:grid-cols-[auto_minmax(0,1fr)_auto_auto]">
+        <audio
+          hidden
+          ref={ref}
+          preload={typeof src === "string" ? "none" : "metadata"}
+          onLoadStart={() => {
+            setDuration(0);
+            setElapsed(0);
+            setFailed(false);
+            setWaiting(false);
+            setPlaying(false);
+          }}
+          onPlay={(e) => {
+            if (active && active !== e.currentTarget) active.pause();
+            active = e.currentTarget;
+            setPlaying(true);
+            setFailed(false);
+          }}
+          onPlaying={() => setWaiting(false)}
+          onWaiting={() => setWaiting(true)}
+          onPause={() => {
+            setPlaying(false);
+            setWaiting(false);
+          }}
+          onError={() => {
+            setFailed(true);
+            setPlaying(false);
+            setWaiting(false);
+          }}
+          onTimeUpdate={(e) => {
+            setElapsed(e.currentTarget.currentTime);
+            readDuration(e.currentTarget);
+          }}
+          onProgress={(e) => readDuration(e.currentTarget)}
+          onDurationChange={(e) => readDuration(e.currentTarget)}
+          onEnded={(e) => {
+            setPlaying(false);
+            setDuration(e.currentTarget.currentTime);
+            setWaiting(false);
+          }}
+        />
+        <AppIconButton
+          label={playing ? "Pause voice note" : "Play voice note"}
+          className="border-brand-hover bg-brand text-quest-contrast hover:bg-brand-hover hover:text-quest-contrast"
+          onClick={() => play()}
+        >
+          {waiting && playing ? (
+            <LoaderCircle className="size-5 motion-safe:animate-spin" />
+          ) : playing ? (
+            <Pause className="size-5 fill-current" />
+          ) : (
+            <Play className="size-5 fill-current" />
+          )}
+        </AppIconButton>
+        <AppSlider
+          label="Seek voice note"
+          value={elapsed}
+          max={duration}
+          step={0.05}
+          valueText={clock(elapsed) + " / " + clock(duration)}
+          onChange={(next) => {
+            if (ref.current) {
+              ref.current.currentTime = next;
+              setElapsed(next);
+            }
+          }}
+        />
+        <AppIconButton
+          label="Replay"
+          title="Replay"
+          className="border-transparent bg-transparent shadow-none"
+          onClick={() => play(true)}
+        >
+          <RotateCcw className="size-4" />
+        </AppIconButton>
+        <div className="col-span-full flex items-center justify-between gap-1 @min-[26rem]:col-span-1">
+          <span className="ps-1 font-mono text-xs font-semibold tabular-nums text-text-secondary">
+            {clock(elapsed)} / {duration ? clock(duration) : "--:--"}
+          </span>
+          <AppButton
+            variant="ghost"
+            size="sm"
+            className="min-w-12 px-2 font-mono text-brand"
+            aria-label={"Playback speed " + speed + "×"}
+            onClick={() => {
+              const next = speeds[(speeds.indexOf(speed) + 1) % speeds.length]!;
+              if (ref.current) ref.current.playbackRate = next;
+              setSpeed(next);
             }}
-            className="h-5 min-h-0 w-full cursor-pointer border-0 bg-transparent p-0 accent-brand shadow-none"
-          />
-        ) : (
-          <AudioLines aria-hidden className="mx-auto size-5 text-brand" />
-        )}
-        <span className="text-center font-mono text-xs tabular-nums text-text-secondary">
-          {clock(elapsed)}
-          {duration > 0 ? " / " + clock(duration) : ""}
-        </span>
+          >
+            {speed}×
+          </AppButton>
+        </div>
       </div>
-      <AppIconButton label="Replay" onClick={() => play(true)}>
-        <RotateCcw className="size-4" />
-      </AppIconButton>
       {failed && (
         <div className="col-span-full text-xs text-error" role="alert">
           Could not play this recording.{" "}

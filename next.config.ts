@@ -48,12 +48,35 @@ const nextConfig: NextConfig = {
 };
 
 const withSerwist = withSerwistInit({
+  // Providers owns update prompts and reconnects without discarding open forms.
+  register: false,
+  reloadOnOnline: false,
+  // Other routes already cache their hashed chunks on demand in sw.ts.
+  exclude: [
+    /\.map$/,
+    ({ asset, compilation }) => {
+      if (!asset.name.endsWith(".js")) return false;
+      if (asset.name.startsWith("static/chunks/polyfills-")) return false;
+      const entries = compilation.entrypoints;
+      if (!entries.has("app/offline/page")) return false;
+      return ![
+        "main-app",
+        "app/layout",
+        "app/offline/page",
+        "app/global-error",
+        "app/page",
+      ].some((name) => entries.get(name)?.getFiles().includes(asset.name));
+    },
+  ],
   swSrc: "src/app/sw.ts",
   swDest: "public/sw.js",
   disable: process.env.NODE_ENV !== "production",
   additionalPrecacheEntries: [
-    // Refresh existing offline documents so they reference the new font CSS.
-    { url: "/offline", revision: "rudo-offline-v2" },
+    // Keep the offline document paired with the hashed assets from its own build.
+    {
+      url: "/offline",
+      revision: process.env.VERCEL_GIT_COMMIT_SHA || String(Date.now()),
+    },
     // Public fonts are not included in the generated precache manifest. Cache
     // the display font during installation, even before the first controlled visit.
     { url: "/fonts/bitcount-mono-v1.woff2", revision: "bitcount-mono-v1" },

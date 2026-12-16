@@ -3,9 +3,10 @@ import type { ProjectRole, TaskStatus } from "@/types/domain";
 import { AppError } from "@/lib/api/errors";
 
 const roleRank: Record<ProjectRole, number> = {
-  OWNER: 5,
-  SENIOR_MANAGER: 4,
-  ADMIN: 3,
+  OWNER: 6,
+  SENIOR_MANAGER: 5,
+  ADMIN: 4,
+  TECH_LEAD: 3,
   MEMBER: 2,
   VIEWER: 1,
 };
@@ -40,19 +41,24 @@ export function assertProjectRole(
 
 /**
  * Purpose: Enforce task mutation permissions for project tasks.
- * Inputs: User ID, role, assignee ID, and whether editing all fields is required.
+ * Inputs: User ID, role, assignee ID, and requested operation.
  * Output: Void when allowed.
  * Side effects: None.
- * Business rule: Owners/admins can edit any task; members can mutate only assigned task controls.
+ * Business rule: Tech leads can move unassigned tasks. Review gates apply separately under the membership lock.
  */
 export function assertCanMutateTask(
   userId: string,
   role: ProjectRole | null,
   assigneeId: string | null,
-  editAny: boolean,
+  action: "edit" | "assign" | "archive" | "transition",
 ): void {
   if (isProjectManager(role)) return;
-  if (role === "MEMBER" && !editAny && assigneeId === userId) return;
+  if (role === "TECH_LEAD" && action === "transition") return;
+  if (
+    (role === "MEMBER" || role === "TECH_LEAD") &&
+    (action === "assign" || action === "archive" || assigneeId === userId)
+  )
+    return;
   throw new AppError("FORBIDDEN", 403, "You do not have permission to mutate this task.");
 }
 

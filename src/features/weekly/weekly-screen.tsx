@@ -1,4 +1,5 @@
 "use client";
+import { taskStep } from "@/lib/task-workflow";
 
 import { addDays, format, isValid, parseISO } from "date-fns";
 import { ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
@@ -11,11 +12,8 @@ import { AppEmptyState } from "@/components/ui/app-empty-state";
 import { AppIconButton } from "@/components/ui/app-icon-button";
 import { AppInput } from "@/components/ui/app-input";
 import { AppSkeleton } from "@/components/ui/app-skeleton";
-import dynamic from "next/dynamic";
 
-const TaskDetailSheet = dynamic(() =>
-  import("@/components/ui/task-detail-sheet").then((module) => module.TaskDetailSheet),
-);
+import { TaskDetailSheet } from "@/components/ui/lazy-task-sheets";
 import { TaskDifficultyPicker } from "@/components/ui/task-difficulty";
 import { TaskRow } from "@/components/ui/task-row";
 import { PageHeader } from "@/components/shared/page-header";
@@ -183,18 +181,19 @@ export function WeeklyScreen() {
   };
 
   return (
-    <main className="app-enter mx-auto grid max-w-5xl gap-5 p-5 md:p-8">
+    <main className="app-enter mx-auto grid max-w-5xl gap-5 p-3 min-[365px]:p-5 md:p-8">
       <PageHeader
         title="Weekly"
         inlineAction
         description={`${format(parseISO(weekStart), "MMM d")} - ${format(addDays(parseISO(weekStart), 6), "MMM d, yyyy")}`}
         action={
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 min-[365px]:gap-2">
             <AppIconButton label="Previous week" onClick={() => navigateWeek(-1)}>
               <ChevronLeft className="size-5" />
             </AppIconButton>
             <AppButton
               variant="secondary"
+              className="px-2 min-[365px]:px-4"
               onClick={() =>
                 router.push(
                   `/weekly?weekStart=${getMondayWeekStart(parseISO(today))}&date=${today}`,
@@ -289,12 +288,7 @@ export function WeeklyScreen() {
                           onCompleteToggle={(target) =>
                             mutateTask.mutate({
                               task: target,
-                              action:
-                                target.status === "DONE"
-                                  ? "reopen"
-                                  : target.projectId && target.status !== "PENDING_REVIEW"
-                                    ? "pending_review"
-                                    : "complete",
+                              ...taskStep(target).mutation,
                             })
                           }
                         />

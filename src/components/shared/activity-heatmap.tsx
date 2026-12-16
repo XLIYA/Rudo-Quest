@@ -26,11 +26,13 @@ export function ActivityHeatmap({ days, endDate, fitHeight }: ActivityHeatmapPro
   return (
     <div
       className={`grid grid-flow-col grid-rows-7 gap-1 [grid-auto-columns:minmax(0,1fr)] ${fitHeight ? "lg:min-h-0 lg:flex-1" : ""}`}
+      role="group"
       aria-label="Last 13 weeks task completion heatmap"
     >
       {visibleDays.map((day) => (
         <AppTooltip key={day.date} label={heatmapLabel(day.date, day.count)}>
           <span
+            role="img"
             tabIndex={0}
             aria-label={heatmapLabel(day.date, day.count)}
             className={`aspect-square min-h-2 w-full rounded-[3px] transition-transform hover:scale-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand sm:min-h-3 ${fitHeight ? "lg:aspect-auto lg:min-h-0" : ""}`}

@@ -18,6 +18,10 @@ test("responsive navigation, task difficulty, and atomic reward lifecycle", asyn
   const pool = new Pool({ connectionString: databaseUrl, ssl: false, max: 1 });
   let projectId: string | undefined;
   try {
+    let assignmentRequests = 0;
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/api/tasks/assigned") assignmentRequests++;
+    });
     await page.goto("/login");
     await page.getByLabel("Email").fill(email!);
     await page.getByLabel("Password", { exact: true }).fill(password!);
@@ -35,6 +39,10 @@ test("responsive navigation, task difficulty, and atomic reward lifecycle", asyn
     await accountTrigger.click();
     await expect(page.getByRole("menu", { name: "Account" })).toBeVisible();
     await accountTrigger.click();
+    expect(assignmentRequests).toBe(0);
+    const assignments = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === "/api/tasks/assigned",
+    );
     const sidebar = page.getByRole("complementary", {
       name: "Task and primary navigation",
     });
@@ -47,6 +55,7 @@ test("responsive navigation, task difficulty, and atomic reward lifecycle", asyn
         sidebar.getByRole("button", { name: "Expand task sidebar" }),
       ).toBeHidden();
       await mobileSidebarTrigger.click();
+      expect((await assignments).status()).toBe(200);
       await expect(sidebar).toBeVisible();
       await expect(
         sidebar.getByRole("heading", { name: "Assigned to me" }),
@@ -62,6 +71,7 @@ test("responsive navigation, task difficulty, and atomic reward lifecycle", asyn
       ).toBeVisible();
       await expect(page.getByRole("button", { name: "Open task sidebar" })).toBeHidden();
       await sidebar.getByRole("button", { name: "Expand task sidebar" }).click();
+      expect((await assignments).status()).toBe(200);
       await expect(
         sidebar.getByRole("button", { name: "Collapse task sidebar" }),
       ).toBeVisible();
@@ -70,6 +80,18 @@ test("responsive navigation, task difficulty, and atomic reward lifecycle", asyn
       ).toBeVisible();
       await sidebar.getByRole("button", { name: "Collapse task sidebar" }).click();
     }
+
+    expect(assignmentRequests).toBe(1);
+    const url = "/api/dashboard?from=2026-12-14&to=2026-12-20";
+    const [full, chart] = await Promise.all([
+      page.request.get(url),
+      page.request.get(url + "&view=heatmap"),
+    ]);
+    expect(full.status()).toBe(200);
+    expect(chart.status()).toBe(200);
+    expect((await chart.json()).data).toEqual({
+      heatmap: (await full.json()).data.heatmap,
+    });
 
     await page
       .locator("header")
@@ -355,9 +377,34 @@ test("responsive navigation, task difficulty, and atomic reward lifecycle", asyn
     await page.getByRole("checkbox", { name: "Reward task difficulty 5" }).check();
     await page.getByRole("button", { name: "Create reward for 2 tasks" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await page.getByRole("button", { name: /Task rewards ·/ }).click();
+    const boardHeader = page
+      .getByRole("heading", { name: "Project task board" })
+      .locator("xpath=ancestor::header[1]");
+    const rewardButton = boardHeader.getByRole("button", { name: /Task rewards ·/ });
+    await expect(rewardButton).toHaveAttribute("aria-haspopup", "dialog");
+    await rewardButton.click();
+    const overview = page.getByRole("dialog", { name: "Task rewards", exact: true });
+    await expect(overview).toBeVisible();
     await expect(page.getByText("10,000,000 toman total")).toBeVisible();
+    expect(await overview.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(
+      true,
+    );
+    await expect(page.getByText("Task reward created", { exact: true })).toBeHidden();
+    await expect(overview).toBeInViewport();
+    await page.screenshot({
+      path: testInfo.outputPath("reward-overview.png"),
+      animations: "disabled",
+    });
     await expect(page.locator("article[data-reward=true]")).toHaveCount(3);
+    await overview.getByRole("button", { name: "Task details", exact: true }).click();
+    await expect(
+      overview.getByRole("button", { name: "Cancel reward", exact: true }),
+    ).toBeVisible();
+    await expect(
+      overview.getByRole("button", { name: "Update allocation", exact: true }),
+    ).toHaveCount(2);
+    await page.keyboard.press("Escape");
+    await expect(overview).toBeHidden();
     const rewardsResponse = await page.request.get(`/api/projects/${projectId}/rewards`);
     expect(rewardsResponse.status()).toBe(200);
     const reward = (await rewardsResponse.json()).data[0] as {
@@ -401,6 +448,19 @@ test("responsive navigation, task difficulty, and atomic reward lifecycle", asyn
       });
       expect(submit.status()).toBe(200);
       task.version = (await submit.json()).data.version;
+      const beforeApproval = (await (await page.request.get(ledgerUrl)).json()).data;
+      const review = await page.request.post(`/api/tasks/${id}/move`, {
+        headers,
+        data: { version: task.version, status: "COMPLETE" },
+      });
+      expect(review.status()).toBe(200);
+      const reviewed = (await review.json()).data;
+      expect(reviewed).toMatchObject({ status: "COMPLETE", completedAt: null });
+      expect((await (await page.request.get(ledgerUrl)).json()).data).toMatchObject({
+        earned: beforeApproval.earned,
+        completed: beforeApproval.completed,
+      });
+      task.version = reviewed.version;
       const complete = await page.request.post(`/api/tasks/${id}/complete`, {
         headers,
         data: { version: task.version },

@@ -100,6 +100,7 @@ const states = {
   TODO: { icon: Circle, tone: "text-text-secondary bg-surface-muted" },
   IN_PROGRESS: { icon: Play, tone: "bg-info-soft text-info" },
   PENDING_REVIEW: { icon: Clock3, tone: "bg-warning-soft text-warning" },
+  COMPLETE: { icon: CheckCircle2, tone: "bg-violet-soft text-violet" },
   DONE: { icon: CheckCircle2, tone: "bg-success-soft text-success" },
 };
 /** Purpose: Identify workflow states consistently. Inputs: Status and optional styles.

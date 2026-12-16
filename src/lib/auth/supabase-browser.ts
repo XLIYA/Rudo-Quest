@@ -1,6 +1,5 @@
 "use client";
 
-import { createBrowserClient } from "@supabase/ssr";
 import { type SupabaseClient } from "@supabase/supabase-js";
 import { AppError } from "@/lib/api/errors";
 
@@ -11,7 +10,8 @@ import { AppError } from "@/lib/api/errors";
  * Side effects: Reads public environment variables and manages browser auth storage.
  * Failure behavior: Throws an integration error when public Supabase settings are absent.
  */
-export function createSupabaseBrowserClient(): SupabaseClient {
+export async function createSupabaseBrowserClient(): Promise<SupabaseClient> {
+  const { createBrowserClient } = await import("@supabase/ssr");
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key =
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??

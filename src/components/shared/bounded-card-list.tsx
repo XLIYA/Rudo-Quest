@@ -38,6 +38,8 @@ export function BoundedCardList({
       aria-label={label}
       tabIndex={0}
       className={[
+        // Keep absolutely positioned controls (including sr-only inputs) inside the scroller.
+        "relative",
         "grid",
         "min-h-0",
         "min-w-0",

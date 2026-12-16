@@ -79,7 +79,7 @@ export async function listTaskAttachmentRows(
 
 async function lockAttachmentParent(tx: DbExecutor, taskId: string, userId: string) {
   const [task] = await tx.select().from(tasks).where(eq(tasks.id, taskId)).for("update");
-  if (!task || task.archivedAt || task.status === "DONE")
+  if (!task || task.archivedAt || task.status === "COMPLETE" || task.status === "DONE")
     throw new AppError("CONFLICT", 409, "Task is read-only.");
   if (task.projectId) {
     const [access] = await tx
@@ -93,7 +93,7 @@ async function lockAttachmentParent(tx: DbExecutor, taskId: string, userId: stri
       access.archived ||
       !(
         isProjectManager(access.role) ||
-        (access.role === "MEMBER" &&
+        ((access.role === "MEMBER" || access.role === "TECH_LEAD") &&
           (task.assigneeId === userId || task.additionalAssigneeIds.includes(userId)))
       )
     )

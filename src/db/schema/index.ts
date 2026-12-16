@@ -149,7 +149,7 @@ export const projectMemberships = pgTable(
       .where(sql`${table.role} = 'OWNER'`),
     check(
       "project_memberships_role",
-      sql`${table.role} in ('OWNER','SENIOR_MANAGER','ADMIN','MEMBER','VIEWER')`,
+      sql`${table.role} in ('OWNER','SENIOR_MANAGER','ADMIN','TECH_LEAD','MEMBER','VIEWER')`,
     ),
   ],
 );
@@ -189,7 +189,7 @@ export const projectInvitations = pgTable(
       .where(sql`${table.status} = 'PENDING'`),
     check(
       "project_invitations_role",
-      sql`${table.role} in ('SENIOR_MANAGER','ADMIN','MEMBER','VIEWER')`,
+      sql`${table.role} in ('SENIOR_MANAGER','ADMIN','TECH_LEAD','MEMBER','VIEWER')`,
     ),
     check(
       "project_invitations_status",
@@ -276,7 +276,7 @@ export const tasks = pgTable(
     ),
     check(
       "tasks_status",
-      sql`${table.status} in ('TODO','IN_PROGRESS','PENDING_REVIEW','DONE')`,
+      sql`${table.status} in ('TODO','IN_PROGRESS','PENDING_REVIEW','DONE') or (${table.status} = 'COMPLETE' and ${table.projectId} is not null)`,
     ),
     check(
       "tasks_task_type",
@@ -298,7 +298,7 @@ export const tasks = pgTable(
     ),
     check(
       "tasks_previous_status",
-      sql`${table.previousStatus} is null or ${table.previousStatus} in ('TODO','IN_PROGRESS','PENDING_REVIEW')`,
+      sql`${table.previousStatus} is null or ${table.previousStatus} in ('TODO','IN_PROGRESS','PENDING_REVIEW','COMPLETE')`,
     ),
     check(
       "tasks_personal_assignee_strict",

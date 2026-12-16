@@ -1,4 +1,4 @@
-import { isProjectManager, canManageRole } from "@/lib/project-roles";
+import { canManageRole } from "@/lib/project-roles";
 import { AppError } from "@/lib/api/errors";
 import { runDbTransaction } from "@/lib/db/client";
 import type { InvitationStatus, ProjectRole } from "@/types/domain";
@@ -184,12 +184,8 @@ export async function inviteProjectMember(
 ) {
   await expirePendingInvitations();
   const { role } = await requireActiveProjectRole(projectId, userId, "ADMIN");
-  if (isProjectManager(payload.role) && role !== "OWNER") {
-    throw new AppError(
-      "FORBIDDEN",
-      403,
-      "Only the project manager can invite an administrator or senior manager.",
-    );
+  if (!canManageRole(role, payload.role)) {
+    throw new AppError("FORBIDDEN", 403, "You cannot invite a member with this role.");
   }
   const result = await runDbTransaction(async (tx) => {
     const invitation = await insertInvitation(

@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { QuestWordmark } from "@/components/shared/quest-wordmark";
 import { AppEmptyState } from "./app-empty-state";
 
 describe("AppEmptyState", () => {
@@ -12,9 +13,14 @@ describe("AppEmptyState", () => {
     );
 
     expect(screen.getByRole("heading", { name: "Week unavailable" })).toBeVisible();
-    expect(screen.getByRole("presentation")).toHaveAttribute(
-      "srcset",
-      expect.stringContaining(encodeURIComponent("/branding/rudo-logo-transparent.png")),
-    );
+    const logo = screen.getByRole("presentation");
+    expect(logo).toHaveClass("text-[var(--state-logo)]");
+    expect(logo.querySelector("path")).toHaveAttribute("fill", "currentColor");
+    render(<QuestWordmark />);
+    const mark = screen
+      .getByRole("img", { name: "Quest" })
+      .querySelector("path[fill='white']");
+    expect(mark).toHaveAttribute("d", logo.querySelector("path")!.getAttribute("d"));
+    expect(document.querySelector("img, image")).toBeNull();
   });
 });

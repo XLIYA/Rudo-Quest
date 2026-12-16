@@ -92,7 +92,7 @@ export async function uploadProfileAsset(kind: "avatar" | "banner", file: File) 
     `/api/me/${kind}/upload-url`,
     metadata,
   );
-  const supabase = createSupabaseBrowserClient();
+  const supabase = await createSupabaseBrowserClient();
   const result = await supabase.storage
     .from("profile-assets")
     .uploadToSignedUrl(upload.path, upload.token, file, {

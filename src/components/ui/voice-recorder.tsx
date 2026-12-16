@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { Mic, Square, Paperclip, Trash2 } from "lucide-react";
+import { AppFileButton } from "./app-file-button";
 import { VoicePlayer } from "./voice-player";
 import { AppButton } from "./app-button";
 const formats = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4"];
@@ -8,9 +9,11 @@ const formats = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4"]
 export function VoiceRecorder({
   onUpload,
   disabled,
+  uploading,
 }: {
   onUpload: (file: File) => Promise<unknown>;
   disabled: boolean;
+  uploading: boolean;
 }) {
   const recorder = useRef<MediaRecorder | null>(null),
     alive = useRef(false),
@@ -122,12 +125,18 @@ export function VoiceRecorder({
             String(elapsed % 60).padStart(2, "0")
           : clip
             ? "Preview your recording, then attach or discard it."
-            : "Record a voice note, then listen before attaching."}
+            : "Record or choose audio to preview before attaching."}
       </p>
       {clip && <VoicePlayer src={clip} label="Recording preview" />}
-      <div className="flex flex-wrap gap-2">
+      <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-2">
         {state === "recording" ? (
-          <AppButton variant="danger" onClick={() => recorder.current?.stop()}>
+          <AppButton
+            variant="danger"
+            onClick={() => {
+              const r = recorder.current;
+              if (r?.state === "recording") r.stop();
+            }}
+          >
             <Square className="size-4" aria-hidden />
             Stop recording
           </AppButton>
@@ -141,6 +150,26 @@ export function VoiceRecorder({
             <Mic className="size-4" aria-hidden />
             {state === "starting" ? "Opening microphone…" : "Record voice"}
           </AppButton>
+        )}
+        {!clip && state === "idle" && (
+          <AppFileButton
+            label="Choose audio file"
+            accept=".webm,.ogg,.opus,.m4a,.mp4,.wav"
+            disabled={disabled}
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (!file) return;
+              if (!file.size || file.size > 10 * 1024 * 1024) {
+                setMessage("Choose audio between 1 byte and 10 MiB.");
+                return;
+              }
+              setMessage("");
+              setClip(file);
+            }}
+          >
+            Choose audio
+          </AppFileButton>
         )}
         {clip && (
           <>
@@ -158,16 +187,19 @@ export function VoiceRecorder({
               }}
             >
               <Paperclip className="size-4" aria-hidden />
-              Attach recording
+              {uploading ? "Attaching…" : "Attach recording"}
             </AppButton>
             <AppButton
-              variant="ghost"
+              variant="secondary"
               size="sm"
               disabled={disabled}
-              onClick={() => setClip(null)}
+              onClick={() => {
+                setMessage("");
+                setClip(null);
+              }}
             >
               <Trash2 className="size-4" aria-hidden />
-              Discard recording
+              Discard
             </AppButton>
           </>
         )}

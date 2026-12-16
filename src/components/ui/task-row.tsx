@@ -1,11 +1,14 @@
 "use client";
+import { taskStep } from "@/lib/task-workflow";
 
 import { overdue } from "@/features/projects/board-filters";
 import { TaskDifficulty } from "@/components/ui/task-difficulty";
 
 import { Clock, Play } from "lucide-react";
 import type { TaskDto } from "@/types/domain";
+import { cn } from "@/lib/utils/cn";
 import { getProjectColor } from "@/lib/theme/project-colors";
+import { OverdueIndicator } from "./overdue-indicator";
 import { AppButton } from "./app-button";
 import { AppAvatar } from "./app-avatar";
 import { AppIconButton } from "./app-icon-button";
@@ -50,58 +53,63 @@ export function TaskRow({
           actionsDisabled ||
           Boolean(
             task.projectId &&
-            task.status === "PENDING_REVIEW" &&
+            (task.status === "PENDING_REVIEW" || task.status === "COMPLETE") &&
             !task.permissions.canApprove,
           )
         }
-        label={`${task.status === "DONE" ? "Reopen" : task.projectId && task.status !== "PENDING_REVIEW" ? "Submit for review" : "Complete"} ${task.title}`}
+        label={`${taskStep(task).label} ${task.title}`}
         onChange={() => onCompleteToggle(task)}
       />
-      <AppButton
-        variant="plain"
-        onClick={() => onOpen(task)}
-        className="block min-h-11 min-w-0 rounded-sm text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-      >
-        <h3 className="flex items-start gap-2 text-sm font-semibold">
-          {task.iconKey ? (
-            <ProjectIconGlyph
-              iconKey={task.iconKey}
-              className="mt-0.5 size-4 shrink-0 text-text-secondary"
-            />
-          ) : null}
-          <BidiText className="line-clamp-2 min-w-0 flex-1 text-start [overflow-wrap:anywhere]">
-            {task.title}
-          </BidiText>
-        </h3>
-        <div className="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-xs text-text-secondary">
-          <TaskClassification taskType={task.taskType} priority={task.priority} />
-          {late && (
-            <time className="text-error" dateTime={task.deadlineAt!}>
-              Overdue · {new Date(task.deadlineAt!).toLocaleString()}
-            </time>
-          )}
-          <TaskDifficulty value={task.difficulty} />
-          {task.rewardId ? <span className="text-brand">Reward</span> : null}
-          {task.project ? (
-            <span className="inline-flex min-w-0 max-w-full items-center gap-1">
-              <span
-                className="size-2 shrink-0 rounded-sm"
-                style={{ background: color?.main }}
+      <div className="relative min-w-0">
+        <AppButton
+          variant="plain"
+          onClick={() => onOpen(task)}
+          className="block w-full min-h-11 min-w-0 rounded-sm text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+        >
+          <h3
+            className={cn("flex items-start gap-2 text-sm font-semibold", late && "pe-8")}
+          >
+            {task.iconKey ? (
+              <ProjectIconGlyph
+                iconKey={task.iconKey}
+                className="mt-0.5 size-4 shrink-0 text-text-secondary"
               />
-              <BidiText className="truncate">{task.project.title}</BidiText>
-            </span>
-          ) : (
-            <span>Personal</span>
-          )}
-          {task.scheduledTime ? (
-            <span className="inline-flex items-center gap-1 font-mono">
-              <Clock className="size-3" />
-              {task.scheduledTime.slice(0, 5)}
-            </span>
-          ) : null}
-          <StatusBadge status={task.status} />
-        </div>
-      </AppButton>
+            ) : null}
+            <BidiText className="line-clamp-2 min-w-0 flex-1 text-start [overflow-wrap:anywhere]">
+              {task.title}
+            </BidiText>
+          </h3>
+          <div className="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-xs text-text-secondary">
+            <TaskClassification taskType={task.taskType} priority={task.priority} />
+            <TaskDifficulty value={task.difficulty} />
+            {task.rewardId ? <span className="text-brand">Reward</span> : null}
+            {task.project ? (
+              <span className="inline-flex min-w-0 max-w-full items-center gap-1">
+                <span
+                  className="size-2 shrink-0 rounded-sm"
+                  style={{ background: color?.main }}
+                />
+                <BidiText className="truncate">{task.project.title}</BidiText>
+              </span>
+            ) : (
+              <span>Personal</span>
+            )}
+            {task.scheduledTime ? (
+              <span className="inline-flex items-center gap-1 font-mono">
+                <Clock className="size-3" />
+                {task.scheduledTime.slice(0, 5)}
+              </span>
+            ) : null}
+            <StatusBadge status={task.status} />
+          </div>
+        </AppButton>
+        {late && task.deadlineAt && (
+          <OverdueIndicator
+            deadline={task.deadlineAt}
+            className="absolute -end-1 -top-2"
+          />
+        )}
+      </div>
       <div className="flex shrink-0 flex-col items-center gap-1 sm:flex-row">
         {task.status === "TODO" ? (
           <AppIconButton

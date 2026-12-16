@@ -40,6 +40,7 @@ type Group = Member & {
   completed: number;
   active: number;
   review: number;
+  finalApproval: number;
   overdue: number;
   archived: number;
 };
@@ -57,6 +58,7 @@ function summarize(rows: Group[]) {
       completed: 0,
       active: 0,
       review: 0,
+      finalApproval: 0,
       overdue: 0,
       archived: 0,
     };
@@ -76,6 +78,7 @@ function summarize(rows: Group[]) {
       "completed",
       "active",
       "review",
+      "finalApproval",
       "overdue",
       "archived",
     ] as const) {
@@ -86,7 +89,7 @@ function summarize(rows: Group[]) {
   return Array.from(groups.values()).sort(
     (a, b) =>
       b.total.overdue - a.total.overdue ||
-      b.total.review - a.total.review ||
+      b.total.review + b.total.finalApproval - a.total.review - a.total.finalApproval ||
       b.total.total - a.total.total,
   );
 }
@@ -126,7 +129,8 @@ function WorkloadCard({
               className="bg-surface"
             />
             <p className="text-xs text-text-secondary">
-              {m.active} in progress · {m.review} in review · {m.overdue} overdue
+              {m.active} in progress · {m.review} in review · {m.finalApproval} awaiting
+              final approval · {m.overdue} overdue
             </p>
           </div>
         ))}
@@ -140,6 +144,7 @@ function WorkloadCard({
       <div className="flex items-center justify-between gap-3">
         {linked ? (
           <Link
+            prefetch={false}
             href={`/projects/${total.projectId}`}
             className="inline-flex min-w-0 items-center gap-2 font-bold hover:text-brand"
           >
@@ -168,6 +173,7 @@ function WorkloadCard({
         </span>
         <span className="text-info">{total.active} in progress</span>
         <span className="text-warning">{total.review} in review</span>
+        <span className="text-violet">{total.finalApproval} awaiting final approval</span>
         <span className="text-error">{total.overdue} overdue</span>
         <span className="text-text-secondary">{total.archived} archived</span>
       </div>
@@ -222,7 +228,7 @@ export function ExecutiveDashboard({
       .map((c) => [c.memberId!, c.member ?? "Member"]),
   );
   const ordered = summarize(rows);
-  const sum = (field: "total" | "completed" | "review" | "overdue") =>
+  const sum = (field: "total" | "completed" | "review" | "finalApproval" | "overdue") =>
     ordered.reduce((total, group) => total + group.total[field], 0);
   const events = query.data?.pages.flatMap((page) => page.activity.items) ?? [];
   const isFiltered = Object.values(filters).some(Boolean);
@@ -315,8 +321,8 @@ export function ExecutiveDashboard({
                 tone: "bg-success-soft text-success border-success/40",
               },
               {
-                label: "Awaiting review",
-                value: sum("review"),
+                label: "Awaiting approval",
+                value: sum("review") + sum("finalApproval"),
                 tone: "bg-warning-soft text-warning border-warning/40",
               },
               {

@@ -1,4 +1,5 @@
-import Image from "next/image";
+import { AppButton } from "@/components/ui/app-button";
+import { QuestWordmark } from "@/components/shared/quest-wordmark";
 import Link from "next/link";
 
 /**
@@ -12,15 +13,8 @@ export function Landing() {
     <main className="min-h-screen bg-background text-text-primary">
       <section className="mx-auto flex min-h-screen w-full max-w-5xl flex-col justify-center px-5 py-10">
         <div className="flex items-center gap-3">
-          <Image
-            src="/branding/rudo-logo.png"
-            alt=""
-            width={48}
-            height={48}
-            className="rounded-md"
-            priority
-          />
-          <span className="font-display text-3xl">Rudo Quest</span>
+          <QuestWordmark className="h-10 sm:h-12" />
+          <span className="sr-only">Rudo Quest</span>
         </div>
         <div className="mt-14 max-w-2xl">
           <h1 className="text-4xl font-semibold leading-tight sm:text-6xl">
@@ -31,18 +25,12 @@ export function Landing() {
             ownership without heavy workflows.
           </p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-            <Link
-              className="inline-flex min-h-11 items-center justify-center rounded-md bg-brand px-5 text-sm font-semibold text-white"
-              href="/signup"
-            >
-              Create account
-            </Link>
-            <Link
-              className="inline-flex min-h-11 items-center justify-center rounded-md border border-border px-5 text-sm font-semibold"
-              href="/login"
-            >
-              Sign in
-            </Link>
+            <AppButton asChild>
+              <Link href="/signup">Create account</Link>
+            </AppButton>
+            <AppButton asChild variant="secondary">
+              <Link href="/login">Sign in</Link>
+            </AppButton>
           </div>
         </div>
       </section>

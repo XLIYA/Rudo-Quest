@@ -1,7 +1,20 @@
+import { canManageRole, canApproveProjectTask } from "@/lib/project-roles";
+import { projectRoles } from "@/types/domain";
 import { describe, expect, it } from "vitest";
 import { hasProjectRole, toggleCompletionState } from "./project-policy";
 
 describe("project permissions", () => {
+  it("only lets the three designated roles approve, without granting tech leads settings access", () => {
+    expect(projectRoles.filter(canApproveProjectTask).sort()).toEqual([
+      "OWNER",
+      "SENIOR_MANAGER",
+      "TECH_LEAD",
+    ]);
+    expect(
+      projectRoles.filter((role) => canManageRole(role, "TECH_LEAD")).sort(),
+    ).toEqual(["OWNER", "SENIOR_MANAGER"]);
+    expect(hasProjectRole("TECH_LEAD", "ADMIN")).toBe(false);
+  });
   it("ranks roles according to the permission matrix", () => {
     expect(hasProjectRole("OWNER", "ADMIN")).toBe(true);
     expect(hasProjectRole("ADMIN", "MEMBER")).toBe(true);

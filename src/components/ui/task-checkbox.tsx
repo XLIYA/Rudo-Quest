@@ -20,7 +20,7 @@ export function TaskCheckbox({ checked, label, disabled, onChange }: TaskCheckbo
   return (
     <label
       className={cn(
-        "flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-brand",
+        "relative flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-brand",
       )}
       title={label}
     >

@@ -45,28 +45,26 @@ describe("project board", () => {
   });
 });
 
-it("retains a completion for seven full days, then sorts history by completion time", () => {
-  const now = Date.parse("2026-12-16T12:00:00Z");
-  const done = (id: string, age: number) => ({
+it("keeps Complete on the board indefinitely and shows Done immediately, newest first", () => {
+  const complete = {
     ...base,
-    id,
+    status: "COMPLETE" as const,
+    updatedAt: "2020-01-01T00:00:00Z",
+  };
+  const older = {
+    ...base,
+    id: "older",
     status: "DONE" as const,
-    completedAt: new Date(now - age).toISOString(),
-  });
-  const week = 604800000;
-  const recent = done("recent", week - 1),
-    older = done("older", week + 5000),
-    cutoff = done("cutoff", week);
+    completedAt: "2021-01-01T00:00:00Z",
+  };
+  const recent = { ...older, id: "recent", completedAt: new Date().toISOString() };
   expect(
-    splitCompletions(
-      [
-        older,
-        recent,
-        base,
-        cutoff,
-        { ...older, archivedAt: new Date(now).toISOString() },
-      ],
-      now,
-    ),
-  ).toEqual({ board: [recent, base], history: [cutoff, older] });
+    splitCompletions([
+      older,
+      complete,
+      recent,
+      base,
+      { ...older, archivedAt: recent.completedAt },
+    ]),
+  ).toEqual({ board: [complete, base], history: [recent, older] });
 });

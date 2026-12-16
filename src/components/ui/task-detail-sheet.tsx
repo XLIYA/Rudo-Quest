@@ -1,4 +1,5 @@
 "use client";
+import { taskStep } from "@/lib/task-workflow";
 
 import { ActivityFeedItem } from "@/components/shared/activity-feed-item";
 
@@ -334,9 +335,13 @@ export function TaskDetailSheet({
         <form className="grid min-w-0 grid-cols-1 gap-4" onSubmit={submit}>
           {!activeTask.permissions.canEditDetails ? (
             <p className="rounded-md border border-border bg-surface-muted p-3 text-sm text-text-secondary">
-              {activeTask.permissions.canAssign
-                ? "You can update the assignee, but only the assignee or a project manager can edit the other details."
-                : "You can view this task, but only its assignee or a project manager can edit it."}
+              {activeTask.status === "COMPLETE"
+                ? "Review approved. Return the task to an earlier stage to edit its details."
+                : activeTask.status === "DONE"
+                  ? "This task is done. Reopen it before making changes."
+                  : activeTask.permissions.canAssign
+                    ? "You can update the assignee, but only the assignee or a project manager can edit the other details."
+                    : "You can view this task, but only its assignee or a project manager can edit it."}
             </p>
           ) : null}
           {archivedReadOnly ? (
@@ -461,34 +466,36 @@ export function TaskDetailSheet({
                   />
                 </AppDisclosure>
               </AppPanel>
-              {!archivedReadOnly && activeTask.status !== "DONE" && (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto]">
-                  <AppButton
-                    type="submit"
-                    aria-label="Save changes"
-                    disabled={
-                      (detailsDisabled && assigneeDisabled) ||
-                      pending ||
-                      saving ||
-                      !draft.title.trim()
-                    }
-                  >
-                    <CheckCircle2 className="size-4" aria-hidden="true" />
-                    {saving ? "Saving…" : "Save changes"}
-                  </AppButton>
-                  <AppButton
-                    type="button"
-                    variant="danger"
-                    className="col-span-full sm:col-span-1"
-                    disabled={offline || pending || !activeTask.permissions.canArchive}
-                    onClick={() => setConfirmArchive(true)}
-                  >
-                    <Archive className="size-4" aria-hidden="true" />
-                    Archive
-                  </AppButton>
-                </div>
-              )}
-              {activeTask.status === "DONE" &&
+              {!archivedReadOnly &&
+                activeTask.status !== "DONE" &&
+                activeTask.status !== "COMPLETE" && (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto]">
+                    <AppButton
+                      type="submit"
+                      aria-label="Save changes"
+                      disabled={
+                        (detailsDisabled && assigneeDisabled) ||
+                        pending ||
+                        saving ||
+                        !draft.title.trim()
+                      }
+                    >
+                      <CheckCircle2 className="size-4" aria-hidden="true" />
+                      {saving ? "Saving…" : "Save changes"}
+                    </AppButton>
+                    <AppButton
+                      type="button"
+                      variant="danger"
+                      className="col-span-full sm:col-span-1"
+                      disabled={offline || pending || !activeTask.permissions.canArchive}
+                      onClick={() => setConfirmArchive(true)}
+                    >
+                      <Archive className="size-4" aria-hidden="true" />
+                      Archive
+                    </AppButton>
+                  </div>
+                )}
+              {(activeTask.status === "DONE" || activeTask.status === "COMPLETE") &&
                 !archivedReadOnly &&
                 activeTask.permissions.canArchive && (
                   <AppButton
@@ -533,10 +540,13 @@ export function TaskDetailSheet({
                             { value: "TODO", label: "To do" },
                             { value: "IN_PROGRESS", label: "In progress" },
                             { value: "PENDING_REVIEW", label: "Pending review" },
-                            ...(activeTask.status === "DONE" ||
+                            ...(activeTask.status === "DONE"
+                              ? [{ value: "DONE", label: "Done" }]
+                              : []),
+                            ...(activeTask.status === "COMPLETE" ||
                             (activeTask.status === "PENDING_REVIEW" &&
                               activeTask.permissions.canApprove)
-                              ? [{ value: "DONE", label: "Completed" }]
+                              ? [{ value: "COMPLETE", label: "Complete" }]
                               : []),
                           ]}
                           disabled={transitionsDisabled || pending}
@@ -569,13 +579,21 @@ export function TaskDetailSheet({
                       )}
                       {activeTask.status !== "DONE" &&
                         (!activeTask.projectId ||
-                          (activeTask.status === "PENDING_REVIEW" &&
+                          ((activeTask.status === "PENDING_REVIEW" ||
+                            activeTask.status === "COMPLETE") &&
                             activeTask.permissions.canApprove)) && (
                           <AppButton
                             disabled={transitionsDisabled || pending}
-                            onClick={() => onAction(activeTask, "complete")}
+                            onClick={() => {
+                              const { mutation } = taskStep(activeTask);
+                              onAction(
+                                activeTask,
+                                mutation.action,
+                                "body" in mutation ? mutation.body : undefined,
+                              );
+                            }}
                           >
-                            {activeTask.projectId ? "Approve task" : "Complete"}
+                            {taskStep(activeTask).label}
                           </AppButton>
                         )}
                       {activeTask.projectId &&

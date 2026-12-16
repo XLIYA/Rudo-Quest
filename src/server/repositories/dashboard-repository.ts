@@ -1,5 +1,5 @@
 import { assignedTo } from "./assignment-fields";
-import { executiveRoles } from "@/lib/project-roles";
+import { executiveRoles, hasExecutiveAccess } from "@/lib/project-roles";
 import { alias } from "drizzle-orm/pg-core";
 import { and, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
@@ -28,8 +28,33 @@ export type DashboardAggregate = {
     days: { date: string; count: number }[];
     streak: number;
   };
+  managedProjects: { id: string; title: string }[];
   projects: Awaited<ReturnType<typeof listProjectSummaries>>;
 };
+
+async function calendarFor(userId: string) {
+  const profile = await findProfileById(userId);
+  const timeZone = profile?.timeZone ?? "UTC";
+  return { timeZone, today: getDateInTimeZone(new Date(), timeZone) };
+}
+
+async function completionHeatmap(
+  userId: string,
+  { today, timeZone }: Awaited<ReturnType<typeof calendarFor>>,
+) {
+  const days = await listCompletionCounts({
+    userId,
+    from: format(subDays(new Date(`${today}T00:00:00.000Z`), 364), "yyyy-MM-dd"),
+    to: today,
+    timeZone,
+  });
+  return { days, streak: calculateCompletionStreak(days, today) };
+}
+
+/** Purpose: Read only the profile activity chart. Inputs: Verified user ID. Output: Heatmap and streak. Side effects: Reads timezone and completions. */
+export async function getDashboardHeatmap(userId: string) {
+  return { heatmap: await completionHeatmap(userId, await calendarFor(userId)) };
+}
 
 /**
  * Purpose: Build dashboard aggregates server-side.
@@ -42,25 +67,22 @@ export async function getDashboardAggregate(input: {
   from: string;
   to: string;
 }): Promise<DashboardAggregate> {
-  const profile = await findProfileById(input.userId);
-  const today = getDateInTimeZone(new Date(), profile?.timeZone ?? "UTC");
-  const yesterday = format(subDays(new Date(`${today}T00:00:00.000Z`), 1), "yyyy-MM-dd");
-  const [tasks, overdue, heatmapDays, projectSummaries] = await Promise.all([
+  const calendar = calendarFor(input.userId);
+  const [{ today }, tasks, overdue, heatmap, projectSummaries] = await Promise.all([
+    calendar,
     listDashboardTasks({ userId: input.userId, from: input.from, to: input.to }),
-    listDashboardTasks({
-      userId: input.userId,
-      to: yesterday,
-      overdueOnly: true,
-      incompleteOnly: true,
-    }),
-    listCompletionCounts({
-      userId: input.userId,
-      from: format(subDays(new Date(`${today}T00:00:00.000Z`), 364), "yyyy-MM-dd"),
-      to: today,
-      timeZone: profile?.timeZone ?? "UTC",
-    }),
+    calendar.then(({ today }) =>
+      listDashboardTasks({
+        userId: input.userId,
+        to: format(subDays(new Date(`${today}T00:00:00.000Z`), 1), "yyyy-MM-dd"),
+        overdueOnly: true,
+        incompleteOnly: true,
+      }),
+    ),
+    calendar.then((value) => completionHeatmap(input.userId, value)),
     listProjectSummaries({ userId: input.userId, archived: "active" }),
   ]);
+  const overdueIds = new Set(overdue.map((task) => task.id));
   const todayTasks = tasks.filter(
     (task) => task.scheduledDate === today && task.status !== "DONE",
   );
@@ -80,7 +102,7 @@ export async function getDashboardAggregate(input: {
   return {
     today: {
       overdue,
-      tasks: todayTasks.filter((task) => !overdue.some((late) => late.id === task.id)),
+      tasks: todayTasks.filter((task) => !overdueIds.has(task.id)),
     },
     weeklyProgress: {
       completed,
@@ -88,10 +110,11 @@ export async function getDashboardAggregate(input: {
       percent: total ? Math.round((completed / total) * 100) : 0,
       days,
     },
-    heatmap: {
-      days: heatmapDays,
-      streak: calculateCompletionStreak(heatmapDays, today),
-    },
+    heatmap,
+    // The four project cards are a preview. Management access covers every managed project.
+    managedProjects: projectSummaries
+      .filter((p) => hasExecutiveAccess(p.role))
+      .map(({ id, title }) => ({ id, title })),
     projects: projectSummaries
       .sort(
         (left, right) =>
@@ -123,6 +146,7 @@ export async function executiveWorkload(
       completed: sql<number>`count(*) filter(where ${tasks.archivedAt} is null and ${tasks.status}='DONE')::int`,
       active: sql<number>`count(*) filter(where ${tasks.archivedAt} is null and ${tasks.status}='IN_PROGRESS')::int`,
       review: sql<number>`count(*) filter(where ${tasks.archivedAt} is null and ${tasks.status}='PENDING_REVIEW')::int`,
+      finalApproval: sql<number>`count(*) filter(where ${tasks.archivedAt} is null and ${tasks.status}='COMPLETE')::int`,
       overdue: sql<number>`count(*) filter(where ${tasks.archivedAt} is null and ${tasks.status}<>'DONE' and ${tasks.deadlineAt}<now())::int`,
       archived: sql<number>`count(*) filter(where ${tasks.archivedAt} is not null)::int`,
     })

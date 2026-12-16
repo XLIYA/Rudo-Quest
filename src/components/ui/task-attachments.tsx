@@ -2,7 +2,8 @@
 
 import dynamic from "next/dynamic";
 import { VoicePlayer } from "./voice-player";
-import { FileText, Link2, Paperclip, Plus, Trash2, X } from "lucide-react";
+import { AppIconButton } from "./app-icon-button";
+import { AudioLines, FileText, Link2, Paperclip, Plus, Trash2, X } from "lucide-react";
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import {
   useCreateTaskLinkAttachment,
@@ -33,6 +34,8 @@ function formatBytes(value: number | null): string {
   return `${(value / (1024 * 1024)).toFixed(1)} MiB`;
 }
 
+/** Purpose: Manage private task files, links and recordings. Inputs: Task and connectivity.
+ * Output: Attachment list and controls. Side effects: Queries and mutates task attachments. */
 export function TaskAttachments({
   task,
   open,
@@ -51,7 +54,12 @@ export function TaskAttachments({
   const [linkLabel, setLinkLabel] = useState("");
   const [linkUrl, setLinkUrl] = useState("");
   const [pendingDelete, setPendingDelete] = useState<TaskAttachmentDto | null>(null);
-  const editable = task.permissions.canEditDetails && !task.archivedAt;
+  const editable =
+    task.permissions.canEditDetails && !task.archivedAt && !task.projectArchived;
+  const recordings =
+    attachments.data?.filter((a) => a.mimeType?.startsWith("audio/")) ?? [];
+  const files = attachments.data?.filter((a) => !a.mimeType?.startsWith("audio/")) ?? [];
+  const deletingVoice = pendingDelete?.mimeType?.startsWith("audio/");
 
   const submitLink = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -73,7 +81,7 @@ export function TaskAttachments({
   };
 
   return (
-    <section className="mt-5 grid gap-4 rounded-lg border border-border bg-surface-muted/35 p-4">
+    <section className="mt-5 grid min-w-0 grid-cols-1 gap-4 rounded-lg border border-border bg-surface-muted/35 p-2 sm:p-4">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="flex items-center gap-2 text-base font-semibold">
@@ -111,69 +119,78 @@ export function TaskAttachments({
         ) : null}
       </header>
 
-      <AppDisclosure
-        label={
-          <>
-            <span>Voice attachments</span>
-            <span className="text-xs text-brand">
-              {attachments.data?.filter((a) => a.mimeType?.startsWith("audio/")).length ||
-                "Record or upload"}
-            </span>
-          </>
-        }
-        className="neo-tile p-2"
-        triggerClassName="flex-wrap"
-      >
-        {editable && (
-          <div className="grid gap-2">
+      {(editable || recordings.length > 0) && (
+        <AppDisclosure
+          label={
+            <>
+              <AudioLines className="size-5 shrink-0 text-brand" aria-hidden />
+              <span>Voice attachments</span>
+              {recordings.length > 0 && (
+                <span className="rounded-md bg-brand-soft px-2 text-xs text-brand">
+                  {recordings.length}
+                </span>
+              )}
+            </>
+          }
+          className="neo-tile p-2"
+          triggerClassName="text-brand"
+        >
+          {editable && (
             <VoiceRecorder
+              key={task.id}
               disabled={offline || upload.isPending}
+              uploading={upload.isPending}
               onUpload={(file) => upload.mutateAsync(file)}
             />
-            <AppFileButton
-              label="Choose audio file"
-              accept=".webm,.ogg,.opus,.m4a,.mp4,.wav"
-              onChange={selectFile}
-              disabled={offline || upload.isPending}
-            >
-              Upload audio file
-            </AppFileButton>
-            {upload.isPending && <p role="status">Uploading audio…</p>}
+          )}
+          <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,21rem),1fr))] gap-x-4">
+            {recordings.map((a) => (
+              <article
+                key={a.id}
+                className="mt-3 grid min-w-0 grid-cols-1 gap-2 border-t border-border pt-2"
+              >
+                <header className="flex min-w-0 items-center gap-2">
+                  <div className="min-w-0 flex-1 text-xs text-text-secondary">
+                    <strong
+                      dir="auto"
+                      className="block truncate text-sm text-text-primary"
+                    >
+                      {a.label.startsWith("Voice-") ? "Voice note" : a.label}
+                    </strong>
+                    <bdi>{a.createdBy.displayName}</bdi> ·{" "}
+                    <time dateTime={a.createdAt}>
+                      {new Date(a.createdAt).toLocaleString(undefined, {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      })}
+                    </time>
+                  </div>
+                  {editable && (
+                    <AppIconButton
+                      label="Delete recording"
+                      title="Delete recording"
+                      disabled={offline || remove.isPending}
+                      className="border-transparent bg-transparent text-error shadow-none hover:bg-error-soft hover:text-error"
+                      onClick={() => setPendingDelete(a)}
+                    >
+                      <Trash2 className="size-4" aria-hidden />
+                    </AppIconButton>
+                  )}
+                </header>
+                {a.downloadUrl ? (
+                  <VoicePlayer
+                    label={a.label}
+                    src={a.downloadUrl}
+                    refresh={() => void attachments.refetch()}
+                  />
+                ) : (
+                  <p>Audio unavailable</p>
+                )}
+              </article>
+            ))}
           </div>
-        )}
-        {attachments.data
-          ?.filter((a) => a.mimeType?.startsWith("audio/"))
-          .map((a) => (
-            <article
-              key={a.id}
-              className="neo-tile my-2 grid min-w-0 grid-cols-1 gap-2 p-3"
-            >
-              <strong className="break-all text-sm">{a.label}</strong>
-              <p className="text-xs">
-                {a.createdBy.displayName} · {new Date(a.createdAt).toLocaleString()}
-              </p>
-              {a.downloadUrl ? (
-                <VoicePlayer
-                  label={a.label}
-                  src={a.downloadUrl}
-                  refresh={() => void attachments.refetch()}
-                />
-              ) : (
-                <p>Audio unavailable</p>
-              )}
-              {editable && (
-                <AppButton
-                  size="sm"
-                  variant="ghost"
-                  disabled={offline || remove.isPending}
-                  onClick={() => setPendingDelete(a)}
-                >
-                  Delete recording
-                </AppButton>
-              )}
-            </article>
-          ))}
-      </AppDisclosure>
+        </AppDisclosure>
+      )}
       {addingLink ? (
         <form
           className="grid gap-3 rounded-md border border-border bg-surface p-3 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.4fr)_auto] sm:items-end"
@@ -219,66 +236,66 @@ export function TaskAttachments({
           No attachments yet.
         </p>
       ) : null}
-      {attachments.data?.length ? (
+      {files.length ? (
         <ul className="grid gap-2">
-          {attachments.data
-            .filter((a) => !a.mimeType?.startsWith("audio/"))
-            .map((attachment) => {
-              const href =
-                attachment.kind === "LINK" ? attachment.url : attachment.downloadUrl;
-              return (
-                <li
-                  key={attachment.id}
-                  className="flex min-w-0 items-center gap-3 rounded-md border border-border bg-surface p-3"
-                >
-                  {attachment.kind === "LINK" ? (
-                    <Link2 className="size-4 shrink-0 text-brand" aria-hidden="true" />
-                  ) : (
-                    <FileText className="size-4 shrink-0 text-brand" aria-hidden="true" />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    {href ? (
-                      <a
-                        className="block truncate font-medium text-brand underline-offset-4 hover:underline"
-                        href={href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        {attachment.label}
-                      </a>
-                    ) : (
-                      <span className="block truncate font-medium">
-                        {attachment.label}
-                      </span>
-                    )}
-                    <p className="truncate text-xs text-text-tertiary">
-                      {attachment.kind === "FILE"
-                        ? `${attachment.mimeType ?? "File"} · ${formatBytes(attachment.sizeBytes)}`
-                        : attachment.url}
-                    </p>
-                  </div>
-                  {editable ? (
-                    <AppButton
-                      variant="ghost"
-                      size="sm"
-                      aria-label={`Delete ${attachment.label}`}
-                      disabled={offline || remove.isPending}
-                      onClick={() => setPendingDelete(attachment)}
+          {files.map((attachment) => {
+            const href =
+              attachment.kind === "LINK" ? attachment.url : attachment.downloadUrl;
+            return (
+              <li
+                key={attachment.id}
+                className="flex min-w-0 items-center gap-3 rounded-md border border-border bg-surface p-3"
+              >
+                {attachment.kind === "LINK" ? (
+                  <Link2 className="size-4 shrink-0 text-brand" aria-hidden="true" />
+                ) : (
+                  <FileText className="size-4 shrink-0 text-brand" aria-hidden="true" />
+                )}
+                <div className="min-w-0 flex-1">
+                  {href ? (
+                    <a
+                      className="block truncate font-medium text-brand underline-offset-4 hover:underline"
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
                     >
-                      <Trash2 className="size-4" aria-hidden="true" />
-                    </AppButton>
-                  ) : null}
-                </li>
-              );
-            })}
+                      {attachment.label}
+                    </a>
+                  ) : (
+                    <span className="block truncate font-medium">{attachment.label}</span>
+                  )}
+                  <p className="truncate text-xs text-text-tertiary">
+                    {attachment.kind === "FILE"
+                      ? `${attachment.mimeType ?? "File"} · ${formatBytes(attachment.sizeBytes)}`
+                      : attachment.url}
+                  </p>
+                </div>
+                {editable ? (
+                  <AppButton
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`Delete ${attachment.label}`}
+                    disabled={offline || remove.isPending}
+                    onClick={() => setPendingDelete(attachment)}
+                  >
+                    <Trash2 className="size-4" aria-hidden="true" />
+                  </AppButton>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       ) : null}
       <AppConfirmDialog
         open={Boolean(pendingDelete)}
         onOpenChange={(next) => !next && setPendingDelete(null)}
-        title="Delete attachment?"
-        description="This removes the attachment from the task. Uploaded files cannot be recovered."
-        confirmLabel="Delete attachment"
+        title={deletingVoice ? "Delete recording?" : "Delete attachment?"}
+        description={
+          deletingVoice
+            ? "This voice note will be permanently removed from the task."
+            : "This removes the attachment from the task. Uploaded files cannot be recovered."
+        }
+        confirmLabel={deletingVoice ? "Delete recording" : "Delete attachment"}
         onConfirm={() => {
           if (pendingDelete) remove.mutate(pendingDelete.id);
           setPendingDelete(null);

@@ -45,6 +45,9 @@ export function isValidTimeZone(timeZone: string): boolean {
   }
 }
 
+// Share the immutable formatter across rows in a heatmap and repeated renders.
+const calendarFormatters = new Map<string, Intl.DateTimeFormat>();
+
 /**
  * Purpose: Return the calendar date represented by an instant in an IANA timezone.
  * Inputs: Instant and validated timezone name.
@@ -53,21 +56,16 @@ export function isValidTimeZone(timeZone: string): boolean {
  * Failure behavior: Falls back to UTC when a legacy or malformed timezone reaches this boundary.
  */
 export function getDateInTimeZone(value: Date, timeZone: string): string {
-  let formatter: Intl.DateTimeFormat;
-  try {
-    formatter = new Intl.DateTimeFormat("en-CA", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    });
-  } catch {
-    formatter = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "UTC",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    });
+  let formatter = calendarFormatters.get(timeZone);
+  if (!formatter) {
+    const options = { year: "numeric", month: "2-digit", day: "2-digit" } as const;
+    try {
+      formatter = new Intl.DateTimeFormat("en-CA", { ...options, timeZone });
+    } catch {
+      formatter = new Intl.DateTimeFormat("en-CA", { ...options, timeZone: "UTC" });
+    }
+    if (calendarFormatters.size >= 64) calendarFormatters.clear();
+    calendarFormatters.set(timeZone, formatter);
   }
   const parts = formatter.formatToParts(value);
   /**

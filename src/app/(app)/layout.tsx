@@ -2,8 +2,7 @@ import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { AppError } from "@/lib/api/errors";
 import { AppShell } from "@/components/layout/app-shell";
-import { requireCurrentUser } from "@/server/auth/current-user";
-import { getMyProfile } from "@/server/services/profile-service";
+import { shellUser, shellProfile } from "@/server/auth/shell-data";
 import { getNotifications } from "@/server/services/notification-service";
 
 /**
@@ -21,13 +20,13 @@ import { getNotifications } from "@/server/services/notification-service";
 export default async function ProtectedLayout({ children }: { children: ReactNode }) {
   let user;
   try {
-    user = await requireCurrentUser();
+    user = await shellUser();
   } catch (error) {
     if (error instanceof AppError && error.status === 401) redirect("/login");
     throw error;
   }
   const [profile, notifications] = await Promise.allSettled([
-    getMyProfile(user.id),
+    shellProfile(user.id),
     getNotifications(user.id),
   ]);
   const initialProfile = profile.status === "fulfilled" ? profile.value : undefined;

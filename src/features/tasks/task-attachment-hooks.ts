@@ -54,17 +54,20 @@ export function useUploadTaskAttachment(taskId: string) {
       if (!extension || !allowedTypes?.length)
         throw new Error("This file type is not allowed.");
       const contentType = allowedTypes.includes(file.type) ? file.type : allowedTypes[0];
-      const upload = await apiMutation<{
-        uploadId: string;
-        path: string;
-        token: string;
-      }>("post", `/api/tasks/${taskId}/attachments/upload`, {
-        fileName: file.name,
-        contentType,
-        size: file.size,
-      });
-      const result = await createSupabaseBrowserClient()
-        .storage.from("task-attachments")
+      const [supabase, upload] = await Promise.all([
+        createSupabaseBrowserClient(),
+        apiMutation<{
+          uploadId: string;
+          path: string;
+          token: string;
+        }>("post", `/api/tasks/${taskId}/attachments/upload`, {
+          fileName: file.name,
+          contentType,
+          size: file.size,
+        }),
+      ]);
+      const result = await supabase.storage
+        .from("task-attachments")
         .uploadToSignedUrl(upload.path, upload.token, file, {
           contentType,
           upsert: false,

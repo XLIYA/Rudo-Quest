@@ -1,5 +1,9 @@
 import { collaboratorFields, assignedTo } from "./assignment-fields";
-import { hasExecutiveAccess, isProjectManager } from "@/lib/project-roles";
+import {
+  canApproveProjectTask,
+  hasExecutiveAccess,
+  isProjectManager,
+} from "@/lib/project-roles";
 import {
   and,
   asc,
@@ -91,23 +95,17 @@ export function toTaskDto(
 ): TaskDto {
   const canEditDetails = row.projectId
     ? isProjectManager(row.viewerRole) ||
-      (row.viewerRole === "MEMBER" &&
+      ((row.viewerRole === "MEMBER" || row.viewerRole === "TECH_LEAD") &&
         (row.assigneeId === viewerUserId ||
           row.collaborators?.some((a) => a.id === viewerUserId) === true))
     : row.createdById === viewerUserId;
-  const canTransition = row.projectId
-    ? canEditDetails ||
-      (row.viewerRole === "MEMBER" &&
-        (row.assigneeId === viewerUserId ||
-          row.collaborators?.some((a) => a.id === viewerUserId) === true))
-    : row.createdById === viewerUserId;
-  const canCreateSubtasks = row.projectId
-    ? isProjectManager(row.viewerRole) || row.viewerRole === "MEMBER"
-    : row.createdById === viewerUserId;
-  // The server allows assignment-only updates for project MEMBERs, so the
-  // DTO must expose that capability or the UI disables the assignee picker.
+  const canTransition = canEditDetails || row.viewerRole === "TECH_LEAD";
+  const canApprove = !row.projectId || canApproveProjectTask(row.viewerRole);
+  const editable = row.status !== "DONE" && row.status !== "COMPLETE";
   const canAssign = row.projectId
-    ? isProjectManager(row.viewerRole) || row.viewerRole === "MEMBER"
+    ? isProjectManager(row.viewerRole) ||
+      row.viewerRole === "MEMBER" ||
+      row.viewerRole === "TECH_LEAD"
     : row.createdById === viewerUserId;
   const primary = row.assigneeId
     ? {
@@ -155,17 +153,18 @@ export function toTaskDto(
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     permissions: {
-      canEditDetails: canEditDetails && row.status !== "DONE",
-      canCreateSubtasks: canCreateSubtasks && row.status !== "DONE",
-      canApprove: !row.projectId || isProjectManager(row.viewerRole),
+      canEditDetails: canEditDetails && editable,
+      canCreateSubtasks: canAssign && editable,
+      canApprove,
       canTransition:
         canTransition &&
+        (row.status !== "COMPLETE" || canApprove) &&
         (!row.projectId || row.status !== "DONE" || hasExecutiveAccess(row.viewerRole)),
       canArchive: !row.projectId ? canTransition : canAssign,
       canDelete: Boolean(
         row.projectId && (row.isAppAdmin || row.viewerRole === "SENIOR_MANAGER"),
       ),
-      canAssign: canAssign && row.status !== "DONE",
+      canAssign: canAssign && editable,
     },
     project: row.projectId
       ? {

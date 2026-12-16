@@ -65,17 +65,13 @@ export function filterBoard(
   });
 }
 
-/** Purpose: Keep recent completions on the board for seven full days. Inputs: Filtered rows and clock. Output: Disjoint board and history. Side effects: None. */
-export function splitCompletions(tasks: TaskDto[], now: number) {
+/** Purpose: Put only finalized tasks into history. Inputs: Filtered rows. Output: Disjoint board and history. Side effects: None. */
+export function splitCompletions(tasks: TaskDto[]) {
   const board: TaskDto[] = [],
     history: TaskDto[] = [];
   for (const task of tasks) {
     if (task.archivedAt) continue;
-    if (
-      task.status === "DONE" &&
-      (!task.completedAt || Date.parse(task.completedAt) <= now - 7 * 86400000)
-    )
-      history.push(task);
+    if (task.status === "DONE") history.push(task);
     else board.push(task);
   }
   history.sort(

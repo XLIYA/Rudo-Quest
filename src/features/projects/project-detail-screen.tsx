@@ -6,6 +6,7 @@ import { hasExecutiveAccess, isProjectManager } from "@/lib/project-roles";
 import { AppSwitcher } from "@/components/ui/app-switcher";
 import { AppDisclosure } from "@/components/ui/app-disclosure";
 import { AppIconButton } from "@/components/ui/app-icon-button";
+import { OverdueIndicator } from "@/components/ui/overdue-indicator";
 import { TaskSummary } from "@/components/ui/task-summary";
 import {
   ActivityFilters,
@@ -17,7 +18,6 @@ import { BidiText } from "@/components/shared/bidi-text";
 import { BoundedCardList } from "@/components/shared/bounded-card-list";
 import { Columns3, Network, ChartNoAxesCombined } from "lucide-react";
 import { ProjectProgress } from "./project-progress";
-import { ProjectRewards } from "./project-rewards";
 import { TaskDifficulty } from "@/components/ui/task-difficulty";
 
 import { useParams } from "next/navigation";
@@ -67,13 +67,18 @@ import { useTaskMutation } from "@/features/tasks/task-hooks";
 import { getDateInTimeZone, getMondayWeekStart } from "@/lib/utils/dates";
 import dynamic from "next/dynamic";
 
-const ExecutiveDashboard = dynamic(() =>
-  import("../dashboard/executive-dashboard").then((m) => m.ExecutiveDashboard),
+const ProjectRewards = dynamic(
+  () => import("./project-rewards").then((m) => m.ProjectRewards),
+  { loading: DialogLoading },
 );
-const TaskGraph = dynamic(() => import("./task-graph").then((m) => m.TaskGraph));
-const TaskDetailSheet = dynamic(() =>
-  import("@/components/ui/task-detail-sheet").then((module) => module.TaskDetailSheet),
+const ExecutiveDashboard = dynamic(
+  () => import("../dashboard/executive-dashboard").then((m) => m.ExecutiveDashboard),
+  { loading: () => <AppSkeleton className="h-52" /> },
 );
+const TaskGraph = dynamic(() => import("./task-graph").then((m) => m.TaskGraph), {
+  loading: () => <AppSkeleton className="h-64" />,
+});
+import { DialogLoading, TaskDetailSheet } from "@/components/ui/lazy-task-sheets";
 import { useOnline } from "@/hooks/use-online";
 import { useState, type DragEvent } from "react";
 import {
@@ -86,8 +91,10 @@ import { getProjectColor } from "@/lib/theme/project-colors";
 import { parseISO } from "date-fns";
 import { AppAvatar } from "@/components/ui/app-avatar";
 import { cn } from "@/lib/utils/cn";
-const TaskCreateSheet = dynamic(() =>
-  import("@/components/ui/task-create-sheet").then((module) => module.TaskCreateSheet),
+const TaskCreateSheet = dynamic(
+  () =>
+    import("@/components/ui/task-create-sheet").then((module) => module.TaskCreateSheet),
+  { loading: DialogLoading },
 );
 import { TaskClassification } from "@/components/ui/task-classification";
 
@@ -123,6 +130,8 @@ export function ProjectDetailScreen() {
       ),
     enabled: Boolean(projectId),
   });
+  const [tab, setTab] = useState("Completed");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const members = useQuery({
     queryKey: queryKeys.projectMembers(projectId),
     queryFn: ({ signal }) =>
@@ -130,9 +139,9 @@ export function ProjectDetailScreen() {
         `/api/projects/${projectId}/members`,
         signal,
       ),
-    enabled: Boolean(projectId),
+    enabled:
+      Boolean(projectId) && (filtersOpen || tab === "Archived" || tab === "Activity"),
   });
-  const [tab, setTab] = useState("Completed");
   const [activityFilters, setActivityFilters] = useState(emptyActivityFilters);
   const activitySearch = activityParams({ ...activityFilters, projectId });
   const activity = useInfiniteQuery({
@@ -149,7 +158,7 @@ export function ProjectDetailScreen() {
   const mutation = useTaskMutation(weekStart);
   const online = useOnline();
   const [selectedTask, setSelectedTask] = useState<TaskDto | null>(null);
-  const [rewardOpen, setRewardOpen] = useState(false);
+  const [rewardView, setRewardView] = useState<"create" | "overview" | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [archivedSearch, setArchivedSearch] = useState("");
@@ -185,8 +194,8 @@ export function ProjectDetailScreen() {
     [activity.data],
   );
   const { board: boardTasks, history: completedTasks } = useMemo(
-    () => splitCompletions(filtered, now),
-    [filtered, now],
+    () => splitCompletions(filtered),
+    [filtered],
   );
   const missedTasks = useMemo(
     () => filtered.filter((t) => overdue(t, now)),
@@ -210,6 +219,9 @@ export function ProjectDetailScreen() {
         />
       </main>
     );
+  const canCreateReward =
+    (project.data.isAppAdmin || project.data.role === "SENIOR_MANAGER") &&
+    !project.data.archivedAt;
   const projectColor = getProjectColor(project.data.colorKey);
   return (
     <main className="app-enter mx-auto grid min-w-0 grid-cols-1 w-full max-w-[100rem] gap-5 p-3 min-[365px]:p-5 md:p-8">
@@ -228,18 +240,17 @@ export function ProjectDetailScreen() {
           />
         </div>
         <div className="col-span-2 flex flex-wrap items-center justify-start gap-2 max-[365px]:gap-1 max-[365px]:[&>button]:gap-1 max-[365px]:[&>button]:px-2 max-[365px]:[&>button]:text-xs sm:col-span-1 sm:justify-end">
-          {(project.data.isAppAdmin || project.data.role === "SENIOR_MANAGER") &&
-            !project.data.archivedAt && (
-              <AppButton
-                size="sm"
-                variant="secondary"
-                disabled={!online}
-                onClick={() => setRewardOpen(true)}
-              >
-                <Gift className="size-4" />
-                Add reward
-              </AppButton>
-            )}
+          {canCreateReward && (
+            <AppButton
+              size="sm"
+              variant="secondary"
+              disabled={!online}
+              onClick={() => setRewardView("create")}
+            >
+              <Plus className="size-4" />
+              Add reward
+            </AppButton>
+          )}
           {project.data.role !== "VIEWER" && !project.data.archivedAt ? (
             <AppButton onClick={() => setCreateOpen(true)}>
               <Plus className="size-4" aria-hidden="true" />
@@ -286,20 +297,34 @@ export function ProjectDetailScreen() {
         </p>
       ) : null}
       <section className="app-card min-w-0 overflow-hidden">
-        <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border p-4 md:p-5">
-          <div>
-            <h2 className="text-lg font-semibold">Project task board</h2>
+        <header className="flex items-center justify-between gap-2 border-b border-border px-3 py-3 sm:px-5 sm:py-4">
+          <div className="flex min-w-0 flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-3">
+            <h2 className="text-sm font-bold min-[365px]:text-base sm:text-lg">
+              Project task board
+            </h2>
+            <span className="text-xs text-text-secondary sm:rounded-full sm:bg-quest-soft sm:px-3 sm:py-1 sm:text-quest">
+              {visibleTasks.length} {visibleTasks.length === 1 ? "task" : "tasks"}
+              {checklistTotal > 0 && (
+                <>
+                  {" "}
+                  · {visibleTasks.reduce((s, t) => s + t.subtaskCompleted, 0)}/
+                  {checklistTotal} checklist items
+                </>
+              )}
+            </span>
           </div>
-          <span className="rounded-full bg-quest-soft px-3 py-1 font-mono text-xs text-quest">
-            {visibleTasks.length} {visibleTasks.length === 1 ? "task" : "tasks"}
-            {checklistTotal > 0 && (
-              <>
-                {" "}
-                · {visibleTasks.reduce((s, t) => s + t.subtaskCompleted, 0)}/
-                {checklistTotal} checklist items
-              </>
-            )}
-          </span>
+          <AppButton
+            variant="secondary"
+            size="sm"
+            aria-label="Task rewards · View ledger"
+            aria-haspopup="dialog"
+            onClick={() => setRewardView("overview")}
+            className="shrink-0 gap-1.5 border-warning/60 bg-warning-soft px-2.5 text-warning hover:border-warning hover:bg-warning-soft sm:gap-2 sm:px-4 sm:text-sm"
+          >
+            <Gift aria-hidden className="size-5" />
+            <span className="hidden sm:inline">Task rewards</span>
+            <span className="sm:hidden">Rewards</span>
+          </AppButton>
         </header>
 
         <div className="grid min-w-0 grid-cols-1 gap-2 p-3 md:p-4">
@@ -314,6 +339,7 @@ export function ProjectDetailScreen() {
             ]}
           />
           <AppDisclosure
+            onOpenChange={setFiltersOpen}
             label={
               <>
                 <Filter className="size-4 text-brand" />
@@ -471,7 +497,6 @@ export function ProjectDetailScreen() {
         ) : (
           <ProjectKanban
             tasks={boardTasks}
-            completedCount={boardTasks.filter((t) => t.status === "DONE").length}
             manual={filters.sort === "manual"}
             now={now}
             disabled={!online || Boolean(project.data.archivedAt)}
@@ -575,14 +600,17 @@ export function ProjectDetailScreen() {
           setSelectedTask={setSelectedTask}
         />
       )}
-      <ProjectRewards
-        open={rewardOpen}
-        setOpen={setRewardOpen}
-        projectId={projectId}
-        tasks={tasks.data ?? []}
-        canManage={isProjectManager(project.data.role)}
-        disabled={!online || Boolean(project.data.archivedAt)}
-      />
+      {rewardView && (
+        <ProjectRewards
+          view={rewardView}
+          onClose={() => setRewardView(null)}
+          onCreate={canCreateReward ? () => setRewardView("create") : undefined}
+          projectId={projectId}
+          tasks={tasks.data ?? []}
+          canManage={isProjectManager(project.data.role)}
+          disabled={!online || Boolean(project.data.archivedAt)}
+        />
+      )}
       {selectedTask ? (
         <TaskDetailSheet
           task={selectedTask}
@@ -682,16 +710,15 @@ const kanbanColumns: {
     icon: AlertCircle,
   },
   {
-    status: "DONE",
-    title: "Completed",
-    description: "Last 7 days · older tasks move to history",
+    status: "COMPLETE",
+    title: "Complete",
+    description: "Awaiting final approval",
     icon: CheckCircle2,
   },
 ];
 
 function ProjectKanban({
   tasks,
-  completedCount,
   manual,
   now,
   disabled,
@@ -700,7 +727,6 @@ function ProjectKanban({
   onMove,
 }: {
   tasks: TaskDto[];
-  completedCount: number;
   disabled: boolean;
   pending: boolean;
   manual: boolean;
@@ -708,7 +734,11 @@ function ProjectKanban({
   onOpen: (task: TaskDto) => void;
   onMove: (task: TaskDto, status: TaskStatus, beforeId?: string | null) => void;
 }) {
-  const [mobileColumn, setMobileColumn] = useState<TaskStatus>("TODO");
+  const [mobileColumn, setMobileColumn] = useState<TaskStatus>(
+    () =>
+      kanbanColumns.find((c) => tasks.some((t) => t.status === c.status))?.status ??
+      "TODO",
+  );
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [overStatus, setOverStatus] = useState<TaskStatus | null>(null);
 
@@ -741,7 +771,10 @@ function ProjectKanban({
         label="Board column"
         value={mobileColumn}
         onValueChange={(value) => setMobileColumn(value as TaskStatus)}
-        options={kanbanColumns.map((c) => ({ value: c.status, label: c.title }))}
+        options={kanbanColumns.map((c) => ({
+          value: c.status,
+          label: c.title + " · " + tasks.filter((t) => t.status === c.status).length,
+        }))}
       />
       {kanbanColumns.map((column) => {
         const columnTasks = tasks.filter((task) => task.status === column.status);
@@ -778,13 +811,13 @@ function ProjectKanban({
                 </span>
                 <div>
                   <h3 className="text-sm font-bold">{column.title}</h3>
-                  {column.status === "DONE" && (
+                  {column.status === "COMPLETE" && (
                     <p className="text-[11px] text-text-tertiary">{column.description}</p>
                   )}
                 </div>
               </div>
               <span className="shrink-0 whitespace-nowrap rounded-full bg-surface-muted px-2 py-0.5 font-mono text-xs text-text-secondary">
-                {column.status === "DONE" ? completedCount : columnTasks.length}
+                {columnTasks.length}
               </span>
             </header>
             <div className="grid min-w-0 max-h-[min(70dvh,52rem)] overflow-y-auto grid-cols-1 content-start gap-3 p-1 pb-2">
@@ -875,9 +908,13 @@ function ProjectKanban({
 }
 
 function canMoveTo(task: TaskDto, status: TaskStatus) {
-  if (status === "DONE")
-    return task.status === "PENDING_REVIEW" && Boolean(task.permissions.canApprove);
-  return task.permissions.canTransition;
+  if (!task.permissions.canTransition || status === "DONE") return false;
+  if (status === "COMPLETE")
+    return (
+      (task.status === "PENDING_REVIEW" || task.status === "COMPLETE") &&
+      Boolean(task.permissions.canApprove)
+    );
+  return true;
 }
 
 function KanbanTaskCard({
@@ -913,7 +950,7 @@ function KanbanTaskCard({
         dragging ? "scale-[0.98] opacity-45" : null,
       )}
     >
-      <div className="flex items-start gap-2">
+      <div className="relative flex items-start gap-2">
         <GripVertical
           className="mt-0.5 hidden size-4 shrink-0 text-text-tertiary 2xl:block sm:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
           aria-hidden="true"
@@ -939,7 +976,12 @@ function KanbanTaskCard({
               {task.description}
             </BidiText>
           ) : null}
-          <span className="board-metadata mt-2 flex min-w-0 items-center gap-1.5 [container-type:inline-size]">
+          <span
+            className={cn(
+              "board-metadata mt-2 flex min-w-0 items-center gap-1.5 [container-type:inline-size]",
+              late && "pe-8",
+            )}
+          >
             <TaskClassification
               compact
               taskType={task.taskType}
@@ -958,12 +1000,13 @@ function KanbanTaskCard({
             </time>
           </span>
         </AppButton>
+        {late && task.deadlineAt && (
+          <OverdueIndicator
+            deadline={task.deadlineAt}
+            className="absolute -end-1.5 -bottom-1"
+          />
+        )}
       </div>
-      {late && (
-        <p className="text-xs font-semibold text-error">
-          Overdue · {new Date(task.deadlineAt!).toLocaleString()}
-        </p>
-      )}
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-text-secondary empty:hidden">
         {task.rewardId && <span className="text-xs text-brand">Reward</span>}
         {task.subtaskTotal > 0 ? (
@@ -1020,6 +1063,16 @@ function KanbanTaskCard({
             ))}
         </div>
       </div>
+      {task.status === "COMPLETE" && task.permissions.canApprove && (
+        <AppButton
+          type="button"
+          className="mt-2 w-full"
+          disabled={!canMove}
+          onClick={() => onMove("DONE")}
+        >
+          <CheckCircle2 className="size-4" aria-hidden="true" /> Mark done
+        </AppButton>
+      )}
     </article>
   );
 }
@@ -1115,6 +1168,7 @@ function ArchivedTasksSection({
     { value: "TODO", label: "To Do" },
     { value: "IN_PROGRESS", label: "In Progress" },
     { value: "PENDING_REVIEW", label: "Pending for Review" },
+    { value: "COMPLETE", label: "Complete" },
     { value: "DONE", label: "Done" },
   ];
 

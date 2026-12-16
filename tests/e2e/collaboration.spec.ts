@@ -121,6 +121,10 @@ test.describe("local collaborative project lifecycle", () => {
       await expect(createDialog).toBeVisible();
       const suggestionsResponse = await suggestionsResponsePromise;
       expect(suggestionsResponse.status()).toBe(200);
+      expect(await suggestionsResponse.finished()).toBeNull();
+      await expect(
+        createDialog.getByText(collaboratorName, { exact: true }).first(),
+      ).toBeVisible();
       const suggestionsPayload = (await suggestionsResponse.json()) as {
         data: Array<{ id: string; displayName: string }>;
       };
@@ -294,6 +298,11 @@ test.describe("local collaborative project lifecycle", () => {
       await expect(taskSheet.getByText("PENDING REVIEW", { exact: true })).toBeVisible();
       await page.reload();
       await ownerSheet.getByRole("button", { name: "Approve task" }).click();
+      await expect(ownerSheet.getByText("COMPLETE", { exact: true })).toBeVisible();
+      await collaboratorPage.reload();
+      await expect(taskSheet.getByText("COMPLETE", { exact: true })).toBeVisible();
+      await expect(taskSheet.getByRole("button", { name: "Mark done" })).toHaveCount(0);
+      await ownerSheet.getByRole("button", { name: "Mark done" }).click();
       await expect(ownerSheet.getByText("DONE", { exact: true })).toBeVisible();
       await collaboratorPage.reload();
       await expect(taskSheet.getByRole("button", { name: "Reopen" })).toHaveCount(0);
@@ -339,7 +348,7 @@ test.describe("local collaborative project lifecycle", () => {
       );
       await ownerSheet.getByRole("button", { name: "Reopen" }).click();
       expect((await reopen).status()).toBe(200);
-      await expect(ownerSheet.getByText("PENDING REVIEW", { exact: true })).toBeVisible();
+      await expect(ownerSheet.getByText("COMPLETE", { exact: true })).toBeVisible();
     } finally {
       await page.goto("/projects");
       collaboratorBrowserAudit.assertClean();

@@ -2,6 +2,7 @@
 
 import * as Sentry from "@sentry/nextjs";
 import { useEffect } from "react";
+import { AppButton } from "@/components/ui/app-button";
 import { AppStateLogo } from "@/components/ui/app-empty-state";
 
 /**
@@ -32,13 +33,9 @@ export default function GlobalError({
             <p className="mt-2 text-sm text-text-secondary">
               The application failed to render this view.
             </p>
-            <button
-              type="button"
-              onClick={reset}
-              className="mt-5 min-h-11 rounded-md bg-brand px-4 text-sm font-semibold text-white"
-            >
+            <AppButton onClick={reset} className="mt-5">
               Try again
-            </button>
+            </AppButton>
           </section>
         </main>
       </body>

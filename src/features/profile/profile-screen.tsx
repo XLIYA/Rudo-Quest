@@ -90,11 +90,18 @@ export function ProfileScreen() {
   const currentDate = getDateInTimeZone(new Date(), profileTimeZone);
   const currentWeekStart = getMondayWeekStart(parseISO(currentDate));
   const currentWeekEnd = format(addDays(parseISO(currentWeekStart), 6), "yyyy-MM-dd");
+  const dashboardKey = queryKeys.dashboard(currentWeekStart, currentWeekEnd);
   const heatmap = useQuery({
-    queryKey: queryKeys.dashboard(currentWeekStart, currentWeekEnd),
+    queryKey: [...dashboardKey, "heatmap", currentDate],
+    initialData: () => {
+      const dashboard = queryClient.getQueryState<ProfileHeatmapData>(dashboardKey);
+      if (!dashboard?.data || dashboard.isInvalidated) return undefined;
+      return { heatmap: dashboard.data.heatmap };
+    },
+    initialDataUpdatedAt: () => queryClient.getQueryState(dashboardKey)?.dataUpdatedAt,
     queryFn: ({ signal }) =>
       apiGet<ProfileHeatmapData>(
-        `/api/dashboard?from=${currentWeekStart}&to=${currentWeekEnd}`,
+        `/api/dashboard?from=${currentWeekStart}&to=${currentWeekEnd}&view=heatmap`,
         signal,
       ),
     enabled: Boolean(profile.data),

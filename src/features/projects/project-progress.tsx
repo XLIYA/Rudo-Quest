@@ -14,6 +14,7 @@ export function projectProgress(project: ProjectSummary) {
           completed,
           overdue: project.overdueCount,
           review: project.reviewCount,
+          finalApproval: project.finalApprovalCount,
         }),
   };
 }
@@ -23,12 +24,16 @@ export function ProjectProgress({ project }: { project: ProjectSummary }) {
   const counts = [
     [
       "To do",
-      project.openTaskCount - (project.reviewCount ?? 0) - (project.inProgressCount ?? 0),
+      project.openTaskCount -
+        (project.reviewCount ?? 0) -
+        (project.finalApprovalCount ?? 0) -
+        (project.inProgressCount ?? 0),
       "var(--text-tertiary)",
     ],
     ["In progress", project.inProgressCount ?? 0, "var(--brand)"],
     ["Pending review", project.reviewCount ?? 0, "var(--warning)"],
-    ["Completed", completed, "var(--success)"],
+    ["Awaiting final approval", project.finalApprovalCount ?? 0, "var(--violet)"],
+    ["Done", completed, "var(--success)"],
   ] as const;
   return (
     <section
@@ -88,17 +93,19 @@ export function projectHealth({
   completed,
   overdue,
   review,
+  finalApproval,
 }: {
   total: number;
   completed: number;
   overdue?: number;
   review?: number;
+  finalApproval?: number;
 }) {
   return !total
     ? "No tasks"
     : overdue
       ? "At risk"
-      : review
+      : review || finalApproval
         ? "Awaiting review"
         : completed === total
           ? "Complete"

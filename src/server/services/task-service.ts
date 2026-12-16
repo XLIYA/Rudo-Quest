@@ -1,5 +1,5 @@
 import { areProjectMembers } from "@/server/repositories/project-repository";
-import { hasExecutiveAccess, isProjectManager } from "@/lib/project-roles";
+import { hasExecutiveAccess, canApproveProjectTask } from "@/lib/project-roles";
 import { AppError } from "@/lib/api/errors";
 import { runDbTransaction, type DbExecutor } from "@/lib/db/client";
 import { getWeekDates } from "@/lib/utils/dates";
@@ -135,7 +135,7 @@ export async function createTask(
   }
   if (payload.parentTaskId) {
     const parent = await getVisibleTask(userId, payload.parentTaskId);
-    if (parent.archivedAt || parent.status === "DONE") {
+    if (parent.archivedAt || parent.status === "COMPLETE" || parent.status === "DONE") {
       throw new AppError("CONFLICT", 409, "Archived Stories cannot receive subtasks.");
     }
     if (parent.taskType !== "STORY" || parent.parentTaskId) {
@@ -221,14 +221,14 @@ export async function updateTask(
   },
 ): Promise<TaskDto> {
   const task = await getTask(userId, taskId);
-  if (task.status === "DONE")
+  if (task.status === "DONE" || task.status === "COMPLETE")
     throw new AppError("CONFLICT", 409, "Completed tasks are read-only.");
   const { version, ...changes } = payload;
   const changedKeys = Object.keys(changes);
   const assignmentOnly =
     changedKeys.length > 0 &&
     changedKeys.every((key) => key === "assigneeId" || key === "additionalAssigneeIds");
-  await assertCanEditTask(userId, task, false, assignmentOnly);
+  await assertCanEditTask(userId, task, assignmentOnly ? "assign" : "edit");
   if (
     task.taskType === "STORY" &&
     changes.taskType !== undefined &&
@@ -360,7 +360,7 @@ export async function startTask(
   version: number,
 ): Promise<TaskDto> {
   const task = await getTask(userId, taskId);
-  await assertCanEditTask(userId, task, false);
+  await assertCanEditTask(userId, task, "transition");
   assertTaskVersion(task, version);
   if (task.status !== "TODO") return task;
   return commitTaskTransition(
@@ -376,7 +376,7 @@ export async function startTask(
 }
 
 /**
- * Purpose: Approve a submitted project task or complete a personal task.
+ * Purpose: Finalize a reviewed project task or complete a personal task.
  * Inputs: Actor ID, task ID, expected version.
  * Output: Updated task DTO.
  * Side effects: Writes task completion timestamp and activity.
@@ -387,11 +387,9 @@ export async function completeTask(
   version: number,
 ): Promise<TaskDto> {
   const task = await getTask(userId, taskId);
-  await assertCanEditTask(userId, task, false);
+  await assertCanEditTask(userId, task, "transition");
   assertTaskVersion(task, version);
   if (task.status === "DONE") return task;
-  if (task.projectId && task.status !== "PENDING_REVIEW")
-    throw new AppError("CONFLICT", 409, "Submit the task for review first.");
 
   return commitTaskTransition(
     userId,
@@ -418,7 +416,7 @@ export async function reopenTask(
   version: number,
 ): Promise<TaskDto> {
   const task = await getTask(userId, taskId);
-  await assertCanEditTask(userId, task, false);
+  await assertCanEditTask(userId, task, "transition");
   assertTaskVersion(task, version);
   const next = toggleCompletionState(task.status, task.previousStatus, new Date());
   if (task.status !== "DONE") return task;
@@ -439,7 +437,7 @@ export async function moveTask(
   options: { beforeId?: string | null; reason?: string } = {},
 ): Promise<TaskDto> {
   const task = await getTask(userId, taskId);
-  await assertCanEditTask(userId, task, false);
+  await assertCanEditTask(userId, task, "transition");
   assertTaskVersion(task, version);
   if (task.status === status && options.beforeId === undefined) return task;
   if (status === "DONE") {
@@ -466,7 +464,7 @@ export async function moveTask(
         ? "TASK_REORDERED"
         : task.status === "DONE"
           ? "TASK_REOPENED"
-          : options.reason
+          : options.reason || status === "COMPLETE"
             ? "TASK_REVIEWED"
             : status === "IN_PROGRESS"
               ? "TASK_STARTED"
@@ -495,7 +493,7 @@ export async function archiveTask(
   version: number,
 ): Promise<TaskDto> {
   const task = await getTask(userId, taskId);
-  await assertCanEditTask(userId, task, false, true);
+  await assertCanEditTask(userId, task, "archive");
   return commitTaskTransition(
     userId,
     taskId,
@@ -530,13 +528,12 @@ async function commitTaskTransition(
       const access = await lockRewardAccess(userId, before.projectId, tx);
       if (!access || access.archivedAt)
         throw new AppError("FORBIDDEN", 403, "Project is read-only.");
-      if (!(eventType === "TASK_ARCHIVED" && access.role === "MEMBER"))
-        assertCanMutateTask(
-          userId,
-          access.role as import("@/types/domain").ProjectRole,
-          assignedIds(before).includes(userId) ? userId : null,
-          false,
-        );
+      assertCanMutateTask(
+        userId,
+        access.role as import("@/types/domain").ProjectRole,
+        assignedIds(before).includes(userId) ? userId : null,
+        eventType === "TASK_ARCHIVED" ? "archive" : "transition",
+      );
       if (
         before.status === "DONE" &&
         eventType !== "TASK_ARCHIVED" &&
@@ -547,12 +544,43 @@ async function commitTaskTransition(
           403,
           "Only the project manager or senior manager may reopen completed tasks.",
         );
-      if ((changes.status === "DONE" || reason) && !isProjectManager(access.role))
-        throw new AppError("FORBIDDEN", 403, "Manager approval required.");
+      if (
+        (changes.status === "DONE" ||
+          changes.status === "COMPLETE" ||
+          (before.status === "COMPLETE" && eventType !== "TASK_ARCHIVED") ||
+          reason) &&
+        !canApproveProjectTask(access.role)
+      )
+        throw new AppError(
+          "FORBIDDEN",
+          403,
+          "A tech lead, project manager or senior manager must approve this task.",
+        );
+      if (
+        changes.status === "COMPLETE" &&
+        before.status !== "PENDING_REVIEW" &&
+        before.status !== "DONE"
+      )
+        throw new AppError("CONFLICT", 409, "Submit the task for review first.");
+      if (changes.status === "DONE" && before.status !== "COMPLETE")
+        throw new AppError(
+          "CONFLICT",
+          409,
+          "Approve the review before marking this task done.",
+        );
+    } else if (changes.status === "COMPLETE") {
+      throw new AppError(
+        "CONFLICT",
+        409,
+        "Only project tasks have a final approval stage.",
+      );
     }
     if (before.projectId && before.parentTaskId)
       await assertChecklistOpen(before.parentTaskId, tx);
-    if (before.taskType === "STORY" && changes.status === "DONE") {
+    if (
+      before.taskType === "STORY" &&
+      (changes.status === "DONE" || changes.status === "COMPLETE")
+    ) {
       if (before.projectId) await lockStory(before.id, tx);
       const progress = await getSubtaskProgress(before.id, tx);
       if (progress.total > progress.completed)
@@ -800,15 +828,14 @@ async function assertCanViewTask(userId: string, task: TaskDto): Promise<void> {
 
 /**
  * Purpose: Enforce task mutation permissions.
- * Inputs: Actor ID, task DTO, and whether broad edit permission is required.
+ * Inputs: Actor ID, task DTO, and requested operation.
  * Output: Void when mutation is permitted.
  * Side effects: Reads role for project tasks.
  */
 async function assertCanEditTask(
   userId: string,
   task: TaskDto,
-  editAny: boolean,
-  allowMemberAssignment = false,
+  action: Parameters<typeof assertCanMutateTask>[3],
 ): Promise<void> {
   if (!task.projectId) {
     if (task.createdBy.id !== userId)
@@ -819,19 +846,23 @@ async function assertCanEditTask(
   if (access?.archivedAt) {
     throw new AppError("CONFLICT", 409, "Archived projects are read-only.");
   }
-  if (allowMemberAssignment && access?.role === "MEMBER") return;
   assertCanMutateTask(
     userId,
     access?.role ?? null,
     assignedIds(task).includes(userId) ? userId : null,
-    editAny,
+    action,
   );
 }
 
 /** Purpose: Keep a completed project checklist read-only under concurrent actions. Inputs: Parent ID and active transaction. Output: Void. Side effects: Locks the Story row. */
 export async function assertChecklistOpen(parent: string, tx: DbExecutor) {
   const story = await lockStory(parent, tx);
-  if (!story || story.archivedAt || story.status === "DONE")
+  if (
+    !story ||
+    story.archivedAt ||
+    story.status === "COMPLETE" ||
+    story.status === "DONE"
+  )
     throw new AppError(
       "CONFLICT",
       409,

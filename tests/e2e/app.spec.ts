@@ -17,6 +17,7 @@ test("uses the original Apple touch icon for every appearance", async ({ page })
 
 test("offline route explains mutation limits", async ({ page }) => {
   await page.goto("/offline");
+  await expect(page.getByRole("img", { name: "Quest" })).toBeVisible();
   await expect(page.getByText("Offline")).toBeVisible();
   await expect(page.getByText(/Mutations stay disabled/)).toBeVisible();
 });

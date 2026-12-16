@@ -24,8 +24,8 @@ A focused, mobile-first project and task management PWA. Rudo Quest is intention
 
 ## Features
 
-- **Projects & membership** — projects with fixed color/icon keys, four roles (Owner, Admin, Member, Viewer), invitations with expiry, and an enforced one-owner-per-project invariant.
-- **Tasks** — statuses `TODO`, `IN_PROGRESS`, `PENDING_REVIEW`, and `DONE`; task types (`TASK`, `STORY`, `FEATURE`, `BUG`, `TEST`); priorities; subtasks under Stories; file and link attachments; optimistic concurrency via a `version` column.
+- **Projects & membership** — projects with fixed color/icon keys, six roles (Project manager, Senior manager, Admin, Tech lead, Member, Viewer), invitations with expiry, and an enforced one-owner-per-project invariant.
+- **Tasks** — statuses `TODO`, `IN_PROGRESS`, `PENDING_REVIEW`, `COMPLETE`, and `DONE`; task types (`TASK`, `STORY`, `FEATURE`, `BUG`, `TEST`); priorities; subtasks under Stories; file and link attachments; optimistic concurrency via a `version` column.
 - **Navigation & task access** — a global topbar holds profile and notifications; the collapsible task sidebar lists all incomplete tasks assigned to the current user with project context. Mobile keeps touch-friendly bottom navigation and a task drawer.
 - **Project task history** — project boards keep active work in context and expose completed, missed, and archived tasks in dedicated sections without duplicating task records.
 - **Typography & direction** — JetBrains Mono is the Latin default, Vazirmatn supplies Persian glyphs automatically, and shared BiDi styling isolates mixed-script text and user input.
@@ -347,7 +347,7 @@ Use **separate Supabase projects** (and ideally a separate GitHub App) for Devel
 Deliberate product and engineering choices (full rationale in [docs/DECISIONS.md](docs/DECISIONS.md)):
 
 - **Intentionally small.** Capture, weekly planning, single-assignee ownership, membership, notifications, one GitHub connection — nothing more.
-- **Task statuses are exactly** `TODO`, `IN_PROGRESS`, `PENDING_REVIEW`, `DONE`. Completing stores `completed_at`; reopening restores the previous non-done status; archive is soft deletion via `archived_at`.
+- **Project approvals** follow `PENDING_REVIEW` → `COMPLETE` → `DONE`. Only a Tech lead, Project manager (`OWNER`) or Senior manager can approve either step. A reviewed task stays in Complete until someone chooses **Mark done**. Only Done records the completion time, earns an eligible reward and moves the task to Completed tasks. Reopening restores the previous status. Personal tasks can be completed directly.
 - **Project colors use fixed keys**, never arbitrary hex.
 - **TanStack Query is the only client state** — no global task/project/profile stores.
 - **Route Handlers are the single server boundary** for browser mutations, keeping validation, authorization, and envelopes in one place.

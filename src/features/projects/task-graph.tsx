@@ -6,6 +6,7 @@ const colors = {
   TODO: "var(--text-tertiary)",
   IN_PROGRESS: "var(--brand)",
   PENDING_REVIEW: "var(--warning)",
+  COMPLETE: "var(--info)",
   DONE: "var(--success)",
 };
 /** Purpose: Explore task relationships through their project and assignees. Inputs: Filtered project tasks and details handler. Output: Pannable, zoomable graph. Side effects: Captures pointer gestures. */

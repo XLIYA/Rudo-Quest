@@ -8,6 +8,16 @@ describe("dashboardQuerySchema", () => {
     ).toBe(true);
   });
 
+  it("permits only the supported heatmap projection", () => {
+    const range = { from: "2026-07-01", to: "2026-07-07" };
+    expect(dashboardQuerySchema.parse({ ...range, view: "heatmap" }).view).toBe(
+      "heatmap",
+    );
+    expect(dashboardQuerySchema.safeParse({ ...range, view: "unknown" }).success).toBe(
+      false,
+    );
+  });
+
   it("rejects reversed dashboard windows", () => {
     const result = dashboardQuerySchema.safeParse({
       from: "2026-07-02",

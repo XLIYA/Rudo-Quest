@@ -509,7 +509,7 @@ export function ProjectSettingsScreen({
           {isAdmin ? (
             <AppPanel title="Project details">
               <div className="grid gap-4 lg:grid-cols-12">
-                <div className="lg:col-span-4">
+                <div className="lg:col-span-6">
                   <AppInput
                     label="Title"
                     maxLength={60}
@@ -519,7 +519,7 @@ export function ProjectSettingsScreen({
                     }
                   />
                 </div>
-                <div className="lg:col-span-8">
+                <div className="lg:col-span-6">
                   <AppTextarea
                     label="Description"
                     maxLength={500}
@@ -835,7 +835,7 @@ export function ProjectSettingsScreen({
                     setInviteUserId(option.value);
                   }}
                   options={inviteOptions}
-                  placeholder="Search by name or handle"
+                  placeholder="Name or handle"
                   disabled={!online || invite.isPending}
                 />
                 {inviteSuggestions.isError ? (
@@ -1168,6 +1168,7 @@ function RoleBadge({ role }: { role: ProjectRole }) {
   const roles = {
     OWNER: [Crown, "bg-warning-soft text-warning"],
     SENIOR_MANAGER: [ShieldCheck, "bg-violet-soft text-violet"],
+    TECH_LEAD: [ShieldCheck, "bg-success-soft text-success"],
     ADMIN: [ShieldCheck, "bg-info-soft text-info"],
     MEMBER: [Users, "bg-success-soft text-success"],
     VIEWER: [Eye, "bg-surface text-text-secondary"],

@@ -1,4 +1,5 @@
 "use client";
+import { taskStep } from "@/lib/task-workflow";
 
 import { Plus, X } from "lucide-react";
 import { parseISO } from "date-fns";
@@ -226,7 +227,7 @@ function StorySubtaskRow({
       onCompleteToggle={(target) =>
         mutation.mutate({
           task: target,
-          action: target.status === "DONE" ? "reopen" : "complete",
+          ...taskStep(target).mutation,
         })
       }
     />

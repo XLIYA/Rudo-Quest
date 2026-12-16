@@ -23,6 +23,7 @@ export function ProjectCard({
   const color = getProjectColor(project.colorKey);
   return (
     <Link
+      prefetch={false}
       href={`/projects/${project.id}` as Route}
       className={
         compact

@@ -2,6 +2,7 @@ import type { ProjectRole } from "@/types/domain";
 export const projectRoleLabels: Record<ProjectRole, string> = {
   OWNER: "Project manager",
   SENIOR_MANAGER: "Senior manager",
+  TECH_LEAD: "Tech lead",
   ADMIN: "Admin",
   MEMBER: "Member",
   VIEWER: "Viewer",
@@ -15,8 +16,13 @@ export function hasExecutiveAccess(role?: string | null) {
 export function isProjectManager(role?: string | null) {
   return role === "ADMIN" || hasExecutiveAccess(role);
 }
-/** Purpose: Restrict elevated role changes to the owner. Inputs: Actor and target roles. Output: Editable membership flag. Side effects: None. */
+/** Purpose: Gate both review steps. Inputs: Project membership. Output: Approval access. Side effects: None. */
+export function canApproveProjectTask(role?: string | null) {
+  return role === "TECH_LEAD" || hasExecutiveAccess(role);
+}
+/** Purpose: Restrict changes to elevated project roles. Inputs: Actor and target roles. Output: Editable membership flag. Side effects: None. */
 export function canManageRole(actor: ProjectRole, target: ProjectRole) {
+  if (target === "TECH_LEAD") return hasExecutiveAccess(actor);
   return (
     target !== "OWNER" &&
     (actor === "OWNER" || (isProjectManager(actor) && !isProjectManager(target)))

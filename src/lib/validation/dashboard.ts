@@ -5,7 +5,7 @@ import { dateSchema } from "@/lib/validation/common";
 const maximumDashboardRangeInDays = 31;
 
 export const dashboardQuerySchema = z
-  .object({ from: dateSchema, to: dateSchema })
+  .object({ from: dateSchema, to: dateSchema, view: z.literal("heatmap").optional() })
   .superRefine((value, context) => {
     if (value.to < value.from) {
       context.addIssue({

@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { apiSuccess } from "@/lib/api/response";
+import { taskStatuses } from "@/types/domain";
 import { z } from "zod";
 import { uuidSchema } from "@/lib/validation/common";
 import { withApiHandler } from "@/server/api/handler";
@@ -15,7 +16,7 @@ const archivedTaskFiltersSchema = z.object({
   completedTo: z.string().datetime().optional(),
   archivedFrom: z.string().datetime().optional(),
   archivedTo: z.string().datetime().optional(),
-  status: z.enum(["TODO", "IN_PROGRESS", "PENDING_REVIEW", "DONE"]).optional(),
+  status: z.enum(taskStatuses).optional(),
 });
 
 const querySchema = z.object({

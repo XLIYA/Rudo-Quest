@@ -55,7 +55,19 @@ test("project reorder, audit, graph and private voice round trip", async ({
     const mobile = testInfo.project.name === "mobile";
     if (!mobile) {
       await page.goto("/dashboard");
-      await page.getByRole("button", { name: "Management overview" }).click();
+      const views = page.getByRole("tablist", { name: "Dashboard views" });
+      const work = views.getByRole("tab", { name: "My work" });
+      const reportTab = views.getByRole("tab", { name: "Management overview" });
+      await expect(work).toHaveAttribute("aria-selected", "true");
+      await work.press("ArrowRight");
+      await expect(reportTab).toBeFocused();
+      await expect(reportTab).toHaveAttribute("aria-selected", "true");
+      await reportTab.press("ArrowLeft");
+      await expect(work).toBeFocused();
+      await reportTab.click();
+      await expect(
+        page.getByRole("tabpanel", { name: "Management overview" }),
+      ).toBeVisible();
       const feed = page.getByRole("region", { name: "Management activity", exact: true });
       await expect(feed).toBeVisible();
       for (const [width, height] of [
@@ -130,6 +142,15 @@ test("project reorder, audit, graph and private voice round trip", async ({
     await page.getByRole("option", { name: "Overdue", exact: true }).click();
     await expect(cards).toHaveCount(1);
     await expect(cards).toContainText("Second task");
+    const warning = cards.getByRole("button", { name: /^Overdue ·/ });
+    const tooltip = page.getByRole("tooltip");
+    await expect(tooltip).toBeHidden();
+    if (mobile) await warning.tap();
+    else await warning.hover();
+    await expect(tooltip).toContainText("2020");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(tooltip).toBeHidden();
     await page.getByRole("button", { name: "Reset filters" }).click();
     await page.getByRole("button", { name: "Graph", exact: true }).click();
     await page.getByRole("button", { name: "Zoom in" }).click();
@@ -191,6 +212,13 @@ test("project reorder, audit, graph and private voice round trip", async ({
     await page.goto(`/tasks/${ids[1]}`);
     await context.grantPermissions(["microphone"], { origin: headers.origin });
     await page.getByText("Voice attachments", { exact: true }).click();
+    const fileInput = page.getByLabel("Choose audio file");
+    await fileInput.setInputFiles({
+      name: "too-short.wav",
+      mimeType: "audio/wav",
+      buffer: Buffer.alloc(0),
+    });
+    await expect(page.getByText(/Choose audio between/)).toBeVisible();
     await page.getByRole("button", { name: "Record voice" }).click();
     const stop = page.getByRole("button", { name: "Stop recording" });
     await expect(stop).toBeVisible();
@@ -205,13 +233,32 @@ test("project reorder, audit, graph and private voice round trip", async ({
     expect((await attached).status()).toBe(200);
     const audio = page.locator("article audio");
     await expect(audio).toHaveCount(1);
-    await audio.evaluate(async (el: HTMLAudioElement) => {
-      await el.play();
-    });
+    await expect(audio).not.toHaveAttribute("controls");
+    await page.getByRole("button", { name: "Play voice note" }).click();
+    await expect
+      .poll(() => audio.evaluate((el: HTMLAudioElement) => el.currentTime))
+      .toBeGreaterThan(0);
+    await page.getByRole("button", { name: "Pause voice note" }).click();
+    await expect
+      .poll(() => audio.evaluate((el: HTMLAudioElement) => el.paused))
+      .toBe(true);
+    await page.getByRole("button", { name: /Playback speed/ }).click();
+    expect(await audio.evaluate((el: HTMLAudioElement) => el.playbackRate)).toBe(1.25);
+    const seek = page.getByRole("slider", { name: "Seek voice note" });
+    await expect(seek).toBeEnabled();
+    await seek.press("Home");
+    await expect
+      .poll(() => audio.evaluate((el: HTMLAudioElement) => el.currentTime))
+      .toBeLessThan(0.1);
+    await seek.press("ArrowRight");
     await expect
       .poll(() => audio.evaluate((el: HTMLAudioElement) => el.currentTime))
       .toBeGreaterThan(0);
     await page.getByRole("button", { name: "Replay", exact: true }).click();
+    await expect(page.getByRole("slider", { name: "Seek voice note" })).toBeVisible();
+    await audio
+      .locator("..")
+      .screenshot({ path: testInfo.outputPath("player.png"), animations: "disabled" });
     await page.screenshot({
       path: testInfo.outputPath("voice-task.png"),
       animations: "disabled",
@@ -222,7 +269,10 @@ test("project reorder, audit, graph and private voice round trip", async ({
         r.request().method() === "DELETE" &&
         r.url().includes(`/tasks/${ids[1]}/attachments/`),
     );
-    await page.getByRole("button", { name: "Delete attachment", exact: true }).click();
+    await page
+      .getByRole("dialog", { name: "Delete recording?" })
+      .getByRole("button", { name: "Delete recording", exact: true })
+      .click();
     expect((await removed).status()).toBe(200);
     await expect(audio).toHaveCount(0);
     const history = await page.request.get(`/api/tasks/${ids[1]}/activity`);
@@ -237,7 +287,25 @@ test("project reorder, audit, graph and private voice round trip", async ({
     expect(archived.status()).toBe(200);
     await page.goto(`/projects/${projectId}`);
     await expect(cards).toHaveCount(2);
-    await expect(page.getByRole("button", { name: "Completed tasks · 0" })).toBeVisible();
+    const completedTab = page.getByRole("button", { name: "Completed tasks · 0" });
+    await expect(completedTab).toBeVisible();
+    await completedTab.click();
+    const figure = page
+      .locator("section")
+      .filter({ has: page.getByRole("heading", { name: "No completed tasks" }) })
+      .locator('svg[role="presentation"] path')
+      .first();
+    await expect(figure).toBeVisible();
+    for (const dark of [false, true]) {
+      await page.evaluate(
+        (enabled) => document.documentElement.classList.toggle("dark", enabled),
+        dark,
+      );
+      await expect(figure).toHaveCSS(
+        "fill",
+        dark ? "rgb(255, 255, 255)" : "rgb(200, 97, 63)",
+      );
+    }
     await page.getByRole("button", { name: "Archived", exact: true }).click();
     const restored = page.waitForResponse(
       (r) =>

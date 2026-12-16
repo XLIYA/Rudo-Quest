@@ -15,12 +15,14 @@
   --surface-muted: #e7e4dc;
   --surface-elevated: #ffffff;
   --text-primary: #24231f;
-  --text-secondary: #6f6b62;
-  --text-tertiary: #9b978e;
+  --text-secondary: #5e5a52;
+  --text-tertiary: #655f55;
   --border: #dedbd2;
   --border-strong: #c9c4b8;
-  --brand: #c8613f;
-  --brand-hover: #aa4e31;
+  --brand: #a94625;
+  --logo-orange: #c8613f;
+  --state-logo: var(--logo-orange);
+  --brand-hover: #90391d;
   --brand-soft: #f4e7df;
   --quest: var(--brand);
   --quest-hover: var(--brand-hover);
@@ -197,7 +199,7 @@
   --surface-elevated: #39352e;
   --text-primary: #f8f5ed;
   --text-secondary: #b8b3a8;
-  --text-tertiary: #837f76;
+  --text-tertiary: #ada79d;
   --border: #4a463f;
   --border-strong: #625c52;
   --info: #9fceff;
@@ -206,6 +208,8 @@
   --violet-soft: #443053;
   --ink: #0c0b09;
   --brand: #e07a57;
+  --logo-orange: var(--brand);
+  --state-logo: #ffffff;
   --brand-hover: #ec9271;
   --brand-soft: #3a2922;
   --quest: var(--brand);
@@ -751,22 +755,6 @@ body:has([data-app-content]) {
   height: 100%;
   overflow: hidden;
   overscroll-behavior: none;
-}
-
-.header-help summary::-webkit-details-marker {
-  display: none;
-}
-.header-help > p {
-  inset-inline-start: auto;
-  inset-inline-end: 0;
-}
-@media (max-width: 640px) {
-  .header-help > p {
-    position: fixed;
-    inset-inline: 1rem;
-    width: auto;
-    max-width: none;
-  }
 }
 
 [data-overdue="true"] {

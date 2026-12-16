@@ -346,6 +346,7 @@ export async function listProjectSummaries(input: {
         completedCount: sql<number>`count(*) filter (where ${tasks.status} = 'DONE')`,
         overdueCount: sql<number>`count(*) filter (where ${tasks.status} <> 'DONE' and ${tasks.deadlineAt} < now())`,
         reviewCount: sql<number>`count(*) filter (where ${tasks.status} = 'PENDING_REVIEW')`,
+        finalApprovalCount: sql<number>`count(*) filter (where ${tasks.status} = 'COMPLETE')`,
         inProgressCount: sql<number>`count(*) filter (where ${tasks.status} = 'IN_PROGRESS')`,
         openTaskCount: sql<number>`count(*) filter (where ${tasks.status} <> 'DONE')`,
         completedScheduledWeek: sql<number>`count(*) filter (
@@ -377,13 +378,17 @@ export async function listProjectSummaries(input: {
 
   const byProject = new Map<string, typeof members>();
   for (const member of members) {
-    byProject.set(member.projectId, [...(byProject.get(member.projectId) ?? []), member]);
+    const preview = byProject.get(member.projectId);
+    if (!preview) byProject.set(member.projectId, [member]);
+    else if (preview.length < 5) preview.push(member);
   }
   const aggregateByProject = new Map(
     taskAggregates.map((aggregate) => [aggregate.projectId, aggregate]),
   );
   const avatarUrls = await createProfileAssetUrlMap(
-    members.map((member) => member.avatarPath),
+    Array.from(byProject.values()).flatMap((preview) =>
+      preview.map((member) => member.avatarPath),
+    ),
   );
   return membershipRows.map((project) => {
     const aggregate = aggregateByProject.get(project.projectId);
@@ -401,6 +406,7 @@ export async function listProjectSummaries(input: {
       completedCount: Number(aggregate?.completedCount ?? 0),
       overdueCount: Number(aggregate?.overdueCount ?? 0),
       reviewCount: Number(aggregate?.reviewCount ?? 0),
+      finalApprovalCount: Number(aggregate?.finalApprovalCount ?? 0),
       inProgressCount: Number(aggregate?.inProgressCount ?? 0),
       openTaskCount: Number(aggregate?.openTaskCount ?? 0),
       completedThisWeek: Number(aggregate?.completedThisWeek ?? 0),
@@ -408,7 +414,7 @@ export async function listProjectSummaries(input: {
         ? Math.round((completedScheduledWeek / weekTotal) * 100)
         : 0,
       githubRepositoryFullName: project.repo,
-      members: (byProject.get(project.projectId) ?? []).slice(0, 5).map((member) => ({
+      members: (byProject.get(project.projectId) ?? []).map((member) => ({
         id: member.userId,
         handle: member.handle,
         displayName: member.displayName,

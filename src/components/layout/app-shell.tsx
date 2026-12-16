@@ -143,17 +143,17 @@ export function AppShell({
   const displayedProfile = hydrated ? profile.data : initialProfile;
   const notifications = useNotifications(initialNotifications);
   const readNotifications = useReadNotifications();
-  const assignedTasks = useAssignedTasks();
+  const sidebarExpanded = !collapsed || mobileSidebarOpen;
+  const assignedTasks = useAssignedTasks(sidebarExpanded);
   const unreadCount = notifications.data?.pages[0]?.unreadCount ?? 0;
   const notificationItems = notifications.data?.pages[0]?.items.slice(0, 5) ?? [];
   const assignedTaskGroups = useMemo(
-    () => groupAssignedTasks(assignedTasks.data ?? []),
-    [assignedTasks.data],
+    () => (sidebarExpanded ? groupAssignedTasks(assignedTasks.data ?? []) : []),
+    [assignedTasks.data, sidebarExpanded],
   );
   const showQuickAdd =
     pathname.startsWith("/dashboard") || pathname.startsWith("/weekly");
   const lockContentScroll = pathname.startsWith("/dashboard");
-  const sidebarExpanded = !collapsed || mobileSidebarOpen;
 
   const signOut = useMutation({
     mutationFn: async () => {
@@ -405,14 +405,16 @@ export function AppShell({
               aria-expanded={accountOpen}
               aria-haspopup="menu"
               aria-controls="account-menu"
-              aria-label="Open account menu"
               className="flex min-h-11 items-center gap-2 rounded-md px-2 text-start transition-colors hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-brand sm:px-3"
             >
-              <AppAvatar
-                name={displayedProfile?.displayName ?? "Rudo user"}
-                src={displayedProfile?.avatarPath}
-                className="size-8"
-              />
+              <span className="sr-only">Open account menu</span>
+              <span className="flex">
+                <AppAvatar
+                  name={displayedProfile?.displayName ?? "Rudo user"}
+                  src={displayedProfile?.avatarPath}
+                  className="size-8"
+                />
+              </span>
               <span className="hidden max-w-36 sm:block">
                 <BidiText className="block truncate text-sm font-semibold">
                   {displayedProfile?.displayName ?? "Account"}
@@ -653,52 +655,49 @@ export function AppShell({
         )}
       >
         {children}
-        {showQuickAdd ? (
-          <Link
-            href="/weekly?quickAdd=1"
-            className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] end-[calc(1.25rem+env(safe-area-inset-right))] z-30 inline-flex size-14 items-center justify-center rounded-lg border-2 border-brand-hover bg-brand text-white shadow-[var(--shadow-raised)] md:hidden"
-            aria-label="Add task"
-          >
-            <Plus className="size-6" aria-hidden="true" />
-          </Link>
-        ) : null}
-        <nav
-          className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-3 border-t-2 border-border bg-surface pb-[env(safe-area-inset-bottom)] ps-[calc(0.25rem+env(safe-area-inset-left))] pe-[calc(0.25rem+env(safe-area-inset-right))] md:hidden"
-          aria-label="Mobile primary"
-        >
-          {navItems.map((item) => {
-            const active = pathname.startsWith(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href as Route}
-                onClick={() => setMobileSidebarOpen(false)}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "relative flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 rounded-md px-0 text-[10px] font-semibold text-text-secondary transition-colors hover:text-text-primary focus-visible:outline-2 focus-visible:outline-brand",
-                  active ? "text-brand" : null,
-                )}
-              >
-                <span
-                  data-nav-icon
+        <div className="fixed inset-x-0 bottom-0 z-20 flex items-center border-t-2 border-border bg-surface pb-[env(safe-area-inset-bottom)] ps-[calc(0.25rem+env(safe-area-inset-left))] pe-[calc(0.25rem+env(safe-area-inset-right))] md:hidden">
+          <nav className="grid min-w-0 flex-1 grid-cols-3" aria-label="Mobile primary">
+            {navItems.map((item) => {
+              const active = pathname.startsWith(item.href);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href as Route}
+                  onClick={() => setMobileSidebarOpen(false)}
+                  aria-current={active ? "page" : undefined}
                   className={cn(
-                    "relative flex h-8 w-12 items-center justify-center rounded-full transition-colors duration-200",
-                    active ? "bg-brand-soft text-brand" : "text-text-secondary",
+                    "relative flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 rounded-md px-0 text-[10px] font-semibold text-text-secondary transition-colors hover:text-text-primary focus-visible:outline-2 focus-visible:outline-brand",
+                    active ? "text-brand" : null,
                   )}
                 >
-                  <item.icon
-                    className="size-[19px]"
-                    strokeWidth={active ? 2.2 : 1.7}
-                    aria-hidden="true"
-                  />
-                </span>
-                <span className="block max-w-full truncate text-center text-[10px] leading-3">
-                  {item.mobileLabel}
-                </span>
+                  <span
+                    data-nav-icon
+                    className={cn(
+                      "relative flex h-8 w-12 items-center justify-center rounded-full transition-colors duration-200",
+                      active ? "bg-brand-soft text-brand" : "text-text-secondary",
+                    )}
+                  >
+                    <item.icon
+                      className="size-[19px]"
+                      strokeWidth={active ? 2.2 : 1.7}
+                      aria-hidden="true"
+                    />
+                  </span>
+                  <span className="block max-w-full truncate text-center text-[10px] leading-3">
+                    {item.mobileLabel}
+                  </span>
+                </Link>
+              );
+            })}
+          </nav>
+          {showQuickAdd && (
+            <AppButton asChild className="mx-2 size-11 shrink-0 p-0">
+              <Link href="/weekly?quickAdd=1" aria-label="Add task">
+                <Plus className="size-5" aria-hidden="true" />
               </Link>
-            );
-          })}
-        </nav>
+            </AppButton>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -723,6 +722,7 @@ function SidebarAssignedTask({
   return (
     <Link
       href={href}
+      prefetch={false}
       onClick={onNavigate}
       aria-label={`Open ${task.title}, ${task.project?.title ?? "Personal task"}`}
       className="flex min-h-11 min-w-0 items-center rounded-md border border-border bg-surface-muted px-2 py-1.5 transition-colors hover:bg-surface-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"

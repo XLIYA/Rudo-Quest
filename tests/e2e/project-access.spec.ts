@@ -133,9 +133,60 @@ test("enforces project access, shared assignments, reversals and permanent delet
         data: { version: (await read()).version },
       });
     expect((await remove()).status()).toBe(403);
+    const roleUrl = p + "/members/" + id;
+    const setRole = async (role: string) => {
+      expect(
+        (await page.request.patch(roleUrl, { headers, data: { role } })).status(),
+      ).toBe(200);
+    };
+    const tryMove = async (status: string, request = ctx.request) =>
+      (
+        await request.post(t + "/move", {
+          headers,
+          data: { status, version: (await read()).version },
+        })
+      ).status();
+    expect(await tryMove("COMPLETE", page.request)).toBe(409);
     await move("PENDING_REVIEW");
-    await move("DONE", page.request);
+    expect(await tryMove("DONE", page.request)).toBe(409);
+    for (const stage of ["PENDING_REVIEW", "COMPLETE"]) {
+      for (const role of ["MEMBER", "ADMIN", "VIEWER"]) {
+        await setRole(role);
+        const current = await read();
+        expect(current.permissions.canApprove).toBe(false);
+        if (stage === "PENDING_REVIEW") expect(await tryMove("COMPLETE")).toBe(403);
+        if (role === "ADMIN")
+          expect(
+            (
+              await ctx.request.patch(roleUrl, { headers, data: { role: "TECH_LEAD" } })
+            ).status(),
+          ).toBe(403);
+        expect(await tryMove("DONE")).toBe(403);
+        expect(
+          (
+            await ctx.request.post(t + "/complete", {
+              headers,
+              data: { version: current.version },
+            })
+          ).status(),
+        ).toBe(403);
+        expect(await read()).toMatchObject({
+          status: stage,
+          version: current.version,
+          completedAt: null,
+        });
+      }
+      await setRole("TECH_LEAD");
+      expect((await read()).permissions.canApprove).toBe(true);
+      await move(stage === "PENDING_REVIEW" ? "COMPLETE" : "DONE");
+    }
     await move("IN_PROGRESS", page.request);
+    await setRole("SENIOR_MANAGER");
+    await move("PENDING_REVIEW");
+    await move("COMPLETE");
+    await move("DONE");
+    await move("IN_PROGRESS", page.request);
+    await setRole("MEMBER");
     expect(
       (
         await ctx.request.delete(t, {

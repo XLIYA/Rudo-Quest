@@ -1,4 +1,10 @@
-export const taskStatuses = ["TODO", "IN_PROGRESS", "PENDING_REVIEW", "DONE"] as const;
+export const taskStatuses = [
+  "TODO",
+  "IN_PROGRESS",
+  "PENDING_REVIEW",
+  "COMPLETE",
+  "DONE",
+] as const;
 export type TaskStatus = (typeof taskStatuses)[number];
 
 export const taskTypes = ["TASK", "STORY", "FEATURE", "BUG", "TEST"] as const;
@@ -14,6 +20,7 @@ export const projectRoles = [
   "OWNER",
   "SENIOR_MANAGER",
   "ADMIN",
+  "TECH_LEAD",
   "MEMBER",
   "VIEWER",
 ] as const;
@@ -176,6 +183,7 @@ export type ProjectSummary = {
   completedCount?: number;
   overdueCount?: number;
   reviewCount?: number;
+  finalApprovalCount?: number;
   inProgressCount?: number;
   openTaskCount: number;
   completedThisWeek: number;

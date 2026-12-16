@@ -1,19 +1,27 @@
 import {
   executiveWorkload,
   executiveMembers,
+  type DashboardAggregate,
+  getDashboardAggregate,
+  getDashboardHeatmap,
 } from "@/server/repositories/dashboard-repository";
 import { listActivityForUser } from "@/server/repositories/activity-repository";
 import type { activityFiltersSchema } from "@/lib/validation/dashboard";
 import type { z } from "zod";
-import { getDashboardAggregate } from "@/server/repositories/dashboard-repository";
 
 /**
  * Purpose: Return dashboard aggregates for the authenticated user.
- * Inputs: User ID and validated date range.
- * Output: Dashboard aggregate DTO.
+ * Inputs: User ID, validated date range and optional heatmap-only view.
+ * Output: Dashboard aggregate or its heatmap projection.
  * Side effects: Reads repositories.
  */
-export async function getDashboard(userId: string, from: string, to: string) {
+export async function getDashboard(
+  userId: string,
+  from: string,
+  to: string,
+  view?: "heatmap",
+): Promise<DashboardAggregate | Pick<DashboardAggregate, "heatmap">> {
+  if (view === "heatmap") return getDashboardHeatmap(userId);
   return getDashboardAggregate({ userId, from, to });
 }
 

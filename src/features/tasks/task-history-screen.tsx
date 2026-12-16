@@ -1,4 +1,5 @@
 "use client";
+import { taskStep } from "@/lib/task-workflow";
 
 import { CheckCircle2, Play, RotateCcw } from "lucide-react";
 import { parseISO } from "date-fns";
@@ -11,7 +12,6 @@ import { AppButton } from "@/components/ui/app-button";
 import { AppEmptyState } from "@/components/ui/app-empty-state";
 import { AppPagination } from "@/components/ui/app-pagination";
 import { AppSkeleton } from "@/components/ui/app-skeleton";
-import { TaskDetailSheet } from "@/components/ui/task-detail-sheet";
 import { TaskSummary } from "@/components/ui/task-summary";
 import { useOnline } from "@/hooks/use-online";
 import { apiGet } from "@/lib/api/client";
@@ -20,6 +20,8 @@ import { getMondayWeekStart } from "@/lib/utils/dates";
 import type { TaskDto, TaskHistoryView } from "@/types/domain";
 import { useTaskMutation } from "./task-hooks";
 import { useRestoreTask, useTaskHistory } from "./task-history-hooks";
+
+import { TaskDetailSheet } from "@/components/ui/lazy-task-sheets";
 
 export type TaskHistoryScreenProps = {
   initialView: TaskHistoryView;
@@ -145,20 +147,24 @@ export function TaskHistoryScreen({
         />
       </section>
 
-      <TaskDetailSheet
-        task={selectedTask}
-        open={Boolean(selectedTaskId)}
-        offline={!online}
-        pending={selectedMutation.isPending}
-        conflict={false}
-        onOpenChange={(open) => !open && closeTask()}
-        onOpenRelatedTask={openTask}
-        onAction={(task, action, body) => selectedMutation.mutate({ task, action, body })}
-        onArchive={(task) => selectedMutation.mutate({ task, action: "archive" })}
-        onSave={async (task, values) => {
-          await selectedMutation.mutateAsync({ task, action: "update", body: values });
-        }}
-      />
+      {selectedTaskId && (
+        <TaskDetailSheet
+          task={selectedTask}
+          open={Boolean(selectedTaskId)}
+          offline={!online}
+          pending={selectedMutation.isPending}
+          conflict={false}
+          onOpenChange={(open) => !open && closeTask()}
+          onOpenRelatedTask={openTask}
+          onAction={(task, action, body) =>
+            selectedMutation.mutate({ task, action, body })
+          }
+          onArchive={(task) => selectedMutation.mutate({ task, action: "archive" })}
+          onSave={async (task, values) => {
+            await selectedMutation.mutateAsync({ task, action: "update", body: values });
+          }}
+        />
+      )}
     </main>
   );
 }
@@ -197,7 +203,7 @@ function HistoryTaskRow({
         ) : null}
         {view === "missed" &&
         (!task.projectId ||
-          task.status !== "PENDING_REVIEW" ||
+          (task.status !== "PENDING_REVIEW" && task.status !== "COMPLETE") ||
           task.permissions.canApprove) ? (
           <AppButton
             variant="secondary"
@@ -205,17 +211,11 @@ function HistoryTaskRow({
             onClick={() =>
               mutation.mutate({
                 task,
-                action:
-                  task.projectId && task.status !== "PENDING_REVIEW"
-                    ? "pending_review"
-                    : "complete",
+                ...taskStep(task).mutation,
               })
             }
           >
-            <CheckCircle2 className="size-4" aria-hidden="true" />{" "}
-            {task.projectId && task.status !== "PENDING_REVIEW"
-              ? "Submit for review"
-              : "Complete"}
+            <CheckCircle2 className="size-4" aria-hidden="true" /> {taskStep(task).label}
           </AppButton>
         ) : null}
         {view === "archived" && task.permissions.canArchive ? (
