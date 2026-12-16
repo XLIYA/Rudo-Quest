@@ -21,7 +21,7 @@ import {
   User,
   X,
 } from "lucide-react";
-import Image from "next/image";
+import { QuestWordmark } from "@/components/shared/quest-wordmark";
 import Link from "next/link";
 import type { Route } from "next";
 import { usePathname, useRouter } from "next/navigation";
@@ -356,17 +356,7 @@ export function AppShell({
             aria-label="Rudo Quest dashboard"
             className="inline-flex min-h-11 min-w-0 shrink-0 items-center gap-2 rounded-lg"
           >
-            <Image
-              src="/branding/rudo-logo.png"
-              alt=""
-              width={36}
-              height={36}
-              className="size-8 shrink-0 rounded-md sm:size-9"
-              priority
-            />
-            <span className="hidden truncate font-display text-lg font-medium min-[360px]:inline sm:text-xl">
-              Rudo Quest
-            </span>
+            <QuestWordmark />
           </Link>
         </div>
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
