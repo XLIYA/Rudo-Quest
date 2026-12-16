@@ -93,19 +93,20 @@ export function toTaskDto(
   avatarUrls: Map<string, string>,
   viewerUserId?: string,
 ): TaskDto {
+  const viewerRole = row.isAppAdmin ? "OWNER" : row.viewerRole;
   const canEditDetails = row.projectId
-    ? isProjectManager(row.viewerRole) ||
-      ((row.viewerRole === "MEMBER" || row.viewerRole === "TECH_LEAD") &&
+    ? isProjectManager(viewerRole) ||
+      ((viewerRole === "MEMBER" || viewerRole === "TECH_LEAD") &&
         (row.assigneeId === viewerUserId ||
           row.collaborators?.some((a) => a.id === viewerUserId) === true))
     : row.createdById === viewerUserId;
-  const canTransition = canEditDetails || row.viewerRole === "TECH_LEAD";
-  const canApprove = !row.projectId || canApproveProjectTask(row.viewerRole);
+  const canTransition = canEditDetails || viewerRole === "TECH_LEAD";
+  const canApprove = !row.projectId || canApproveProjectTask(viewerRole);
   const editable = row.status !== "DONE" && row.status !== "COMPLETE";
   const canAssign = row.projectId
-    ? isProjectManager(row.viewerRole) ||
-      row.viewerRole === "MEMBER" ||
-      row.viewerRole === "TECH_LEAD"
+    ? isProjectManager(viewerRole) ||
+      viewerRole === "MEMBER" ||
+      viewerRole === "TECH_LEAD"
     : row.createdById === viewerUserId;
   const primary = row.assigneeId
     ? {
@@ -159,10 +160,10 @@ export function toTaskDto(
       canTransition:
         canTransition &&
         (row.status !== "COMPLETE" || canApprove) &&
-        (!row.projectId || row.status !== "DONE" || hasExecutiveAccess(row.viewerRole)),
+        (!row.projectId || row.status !== "DONE" || hasExecutiveAccess(viewerRole)),
       canArchive: !row.projectId ? canTransition : canAssign,
       canDelete: Boolean(
-        row.projectId && (row.isAppAdmin || row.viewerRole === "SENIOR_MANAGER"),
+        row.projectId && (row.isAppAdmin || viewerRole === "SENIOR_MANAGER"),
       ),
       canAssign: canAssign && editable,
     },

@@ -44,7 +44,12 @@ import type {
 } from "@/types/domain";
 import { useOnline } from "@/hooks/use-online";
 import { projectRoles } from "@/types/domain";
-import { projectRoleLabels, canManageRole, isProjectManager } from "@/lib/project-roles";
+import {
+  projectRoleLabels,
+  canManageRole,
+  isProjectManager,
+  projectAccessRole,
+} from "@/lib/project-roles";
 import { AppPanel } from "@/components/ui/app-panel";
 
 type GitHubInstallation = {
@@ -121,6 +126,7 @@ export function ProjectSettingsScreen({
     queryKey: queryKeys.project(projectId),
     queryFn: ({ signal }) => apiGet<ProjectSummary>(`/api/projects/${projectId}`, signal),
   });
+  const actorRole = projectAccessRole(project.data);
   const me = useQuery({
     queryKey: queryKeys.me,
     queryFn: ({ signal }) => apiGet<{ id: string }>("/api/me", signal),
@@ -136,7 +142,6 @@ export function ProjectSettingsScreen({
           displayName: string;
           avatarUrl: string | null;
           role: ProjectRole;
-          isAppAdmin?: boolean;
         }[]
       >(`/api/projects/${projectId}/members`, signal),
     enabled: !!projectId,
@@ -158,7 +163,7 @@ export function ProjectSettingsScreen({
         }[]
       >(`/api/projects/${projectId}/invitations`, signal),
     enabled: Boolean(
-      projectId && !project.data?.archivedAt && isProjectManager(project.data?.role),
+      projectId && !project.data?.archivedAt && isProjectManager(actorRole),
     ),
   });
 
@@ -176,7 +181,7 @@ export function ProjectSettingsScreen({
     queryKey: ["github-installations"],
     queryFn: ({ signal }) =>
       apiGet<GitHubInstallation[]>(`/api/github/installations`, signal),
-    enabled: githubConfigured && isProjectManager(project.data?.role),
+    enabled: githubConfigured && isProjectManager(actorRole),
   });
 
   const archiveProject = useMutation({
@@ -266,6 +271,8 @@ export function ProjectSettingsScreen({
         queryKey: queryKeys.projectMembers(projectId),
       });
       void queryClient.invalidateQueries({ queryKey: ["executive"] });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.project(projectId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
       AppToast("Member role updated", "success");
     },
     onError: (error) => AppToast(normalizeApiClientError(error).message, "error"),
@@ -381,13 +388,10 @@ export function ProjectSettingsScreen({
   }, [inviteSearch]);
 
   useEffect(() => {
-    if (
-      searchParams.get("connectGithub") === "1" &&
-      isProjectManager(project.data?.role)
-    ) {
+    if (searchParams.get("connectGithub") === "1" && isProjectManager(actorRole)) {
       setShowConnectGithub(true);
     }
-  }, [project.data?.role, searchParams]);
+  }, [actorRole, searchParams]);
 
   const inviteSuggestions = useQuery({
     queryKey: ["user-suggestions", projectId, debouncedInviteSearch],
@@ -398,9 +402,7 @@ export function ProjectSettingsScreen({
         `/api/users/suggest?q=${encodeURIComponent(debouncedInviteSearch)}&excludeProjectId=${projectId}`,
         signal,
       ),
-    enabled: Boolean(
-      isProjectManager(project.data?.role) && debouncedInviteSearch.length >= 2,
-    ),
+    enabled: Boolean(isProjectManager(actorRole) && debouncedInviteSearch.length >= 2),
   });
   const inviteOptions = useMemo(
     () =>
@@ -473,8 +475,8 @@ export function ProjectSettingsScreen({
   }
 
   const projectData = project.data;
-  const isOwner = projectData.role === "OWNER" || Boolean(projectData.isAppAdmin);
-  const isAdmin = isProjectManager(projectData.role);
+  const isOwner = actorRole === "OWNER";
+  const isAdmin = isProjectManager(actorRole);
   const canManageMembers = isAdmin && !projectData.archivedAt;
   const roleOptions = projectRoles
     .filter((role) => canManageRole(isOwner ? "OWNER" : projectData.role, role))
@@ -700,10 +702,9 @@ export function ProjectSettingsScreen({
                     const isCurrentUser = member.id === me.data?.id;
                     const canChangeRole =
                       canManageMembers &&
-                      !isCurrentUser &&
-                      !member.isAppAdmin &&
+                      (!isCurrentUser || Boolean(projectData.isAppAdmin)) &&
                       canManageRole(isOwner ? "OWNER" : projectData.role, member.role);
-                    const canRemove = canChangeRole;
+                    const canRemove = canChangeRole && !isCurrentUser;
                     return (
                       <div
                         key={member.id}
@@ -721,6 +722,11 @@ export function ProjectSettingsScreen({
                             title={member.displayName}
                           >
                             {member.displayName}
+                            {isCurrentUser && projectData.isAppAdmin && (
+                              <span className="block text-xs text-brand" dir="ltr">
+                                App administrator
+                              </span>
+                            )}
                           </span>
                         </div>
                         <div className="contents">
@@ -739,10 +745,6 @@ export function ProjectSettingsScreen({
                                 options={roleOptions}
                                 disabled={changeMemberRole.isPending}
                               />
-                            ) : member.isAppAdmin ? (
-                              <span className="neo-tile px-2 py-1 text-xs text-brand">
-                                App administrator
-                              </span>
                             ) : (
                               <RoleBadge role={member.role} />
                             )}

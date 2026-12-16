@@ -1,3 +1,4 @@
+import { accessRoleField } from "./assignment-fields";
 import { executiveRoles } from "@/lib/project-roles";
 import { sql } from "drizzle-orm";
 import { inArray, and, desc, eq, gte, lte, isNotNull, isNull, lt, or } from "drizzle-orm";
@@ -99,9 +100,7 @@ export async function listActivityForUser(input: {
               ),
             )
           : undefined,
-        input.managedOnly
-          ? inArray(projectMemberships.role, [...executiveRoles])
-          : undefined,
+        input.managedOnly ? inArray(accessRoleField, [...executiveRoles]) : undefined,
         input.actorId ? eq(activityEvents.actorId, input.actorId) : undefined,
         input.eventType ? eq(activityEvents.eventType, input.eventType) : undefined,
         input.from ? gte(activityEvents.createdAt, new Date(input.from)) : undefined,

@@ -4,7 +4,7 @@ import { taskStep } from "@/lib/task-workflow";
 import { addDays, format, parseISO } from "date-fns";
 import { AppPanel } from "@/components/ui/app-panel";
 import { AppSwitcher } from "@/components/ui/app-switcher";
-import { hasExecutiveAccess } from "@/lib/project-roles";
+import { hasExecutiveAccess, projectAccessRole } from "@/lib/project-roles";
 import { ProjectCard } from "../projects/project-card";
 import {
   CalendarCheck,
@@ -131,7 +131,7 @@ export function DashboardScreen({
 
   const managedProjects =
     query.data.managedProjects ??
-    query.data.projects.filter((p) => hasExecutiveAccess(p.role));
+    query.data.projects.filter((p) => hasExecutiveAccess(projectAccessRole(p)));
   const canReport = managedProjects.length > 0;
   const switcher = canReport ? (
     <AppSwitcher

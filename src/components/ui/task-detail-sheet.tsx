@@ -1,4 +1,5 @@
 "use client";
+import { projectAccessRole } from "@/lib/project-roles";
 import { taskStep } from "@/lib/task-workflow";
 
 import { ActivityFeedItem } from "@/components/shared/activity-feed-item";
@@ -143,7 +144,9 @@ function ProjectCombobox({
   const options = [
     { value: "__personal__", label: "Personal task" },
     ...(projectsQuery.data
-      ?.filter((project) => !project.archivedAt && project.role !== "VIEWER")
+      ?.filter(
+        (project) => !project.archivedAt && projectAccessRole(project) !== "VIEWER",
+      )
       .map((project) => ({
         value: project.id,
         label: project.title,

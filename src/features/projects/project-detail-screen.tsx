@@ -2,7 +2,11 @@
 import { splitCompletions } from "./board-filters";
 import { ChevronUp, ChevronDown } from "lucide-react";
 
-import { hasExecutiveAccess, isProjectManager } from "@/lib/project-roles";
+import {
+  hasExecutiveAccess,
+  isProjectManager,
+  projectAccessRole,
+} from "@/lib/project-roles";
 import { AppSwitcher } from "@/components/ui/app-switcher";
 import { AppDisclosure } from "@/components/ui/app-disclosure";
 import { AppIconButton } from "@/components/ui/app-icon-button";
@@ -219,6 +223,7 @@ export function ProjectDetailScreen() {
         />
       </main>
     );
+  const actorRole = projectAccessRole(project.data);
   const canCreateReward =
     (project.data.isAppAdmin || project.data.role === "SENIOR_MANAGER") &&
     !project.data.archivedAt;
@@ -251,14 +256,14 @@ export function ProjectDetailScreen() {
               Add reward
             </AppButton>
           )}
-          {project.data.role !== "VIEWER" && !project.data.archivedAt ? (
+          {actorRole !== "VIEWER" && !project.data.archivedAt ? (
             <AppButton onClick={() => setCreateOpen(true)}>
               <Plus className="size-4" aria-hidden="true" />
               <span className="hidden sm:inline">Create task</span>
               <span className="sm:hidden">Create</span>
             </AppButton>
           ) : null}
-          {isProjectManager(project.data.role) ? (
+          {isProjectManager(actorRole) ? (
             <AppButton asChild variant="secondary" className="px-3">
               <Link
                 href={`/projects/${project.data.id}/settings`}
@@ -274,7 +279,7 @@ export function ProjectDetailScreen() {
       <section className="app-card min-w-0 overflow-hidden p-3 sm:p-4">
         <ProjectProgress project={project.data} />
 
-        {hasExecutiveAccess(project.data.role) && (
+        {hasExecutiveAccess(actorRole) && (
           <AppDisclosure
             label={
               <>
@@ -607,7 +612,7 @@ export function ProjectDetailScreen() {
           onCreate={canCreateReward ? () => setRewardView("create") : undefined}
           projectId={projectId}
           tasks={tasks.data ?? []}
-          canManage={isProjectManager(project.data.role)}
+          canManage={isProjectManager(actorRole)}
           disabled={!online || Boolean(project.data.archivedAt)}
         />
       )}

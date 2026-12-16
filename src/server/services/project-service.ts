@@ -281,6 +281,7 @@ export async function transferOwnership(
   const transferred = await transferProjectOwnership({
     projectId,
     currentOwnerId: ownerId,
+    actorId: userId,
     targetUserId,
   });
   if (!transferred) throw new AppError("NOT_FOUND", 404, "Target member not found.");

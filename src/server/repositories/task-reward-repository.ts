@@ -1,4 +1,4 @@
-import { adminField } from "./assignment-fields";
+import { adminField, accessRoleField } from "./assignment-fields";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { AppError } from "@/lib/api/errors";
 import {
@@ -21,7 +21,7 @@ export async function lockRewardAccess(
 ) {
   const [row] = await tx
     .select({
-      role: projectMemberships.role,
+      role: accessRoleField,
       isAppAdmin: adminField,
       budgetToman: projects.budgetToman,
       archivedAt: projects.archivedAt,

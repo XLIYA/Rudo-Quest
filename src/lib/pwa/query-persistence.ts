@@ -8,7 +8,8 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 
-const cacheVersion = 4;
+// Reuse the storage key so the legacy member lists are deleted during restore.
+const cacheVersion = 5;
 const cacheTtlMs = 7 * 24 * 60 * 60 * 1000;
 const activeUserKey = "rudo-active-user-v1";
 const cachePrefix = "rudo-query-cache-v4";

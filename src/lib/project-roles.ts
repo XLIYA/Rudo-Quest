@@ -7,6 +7,13 @@ export const projectRoleLabels: Record<ProjectRole, string> = {
   MEMBER: "Member",
   VIEWER: "Viewer",
 };
+/** Purpose: Resolve permissions for the signed-in viewer only.
+ * Inputs: The viewer's own project summary. Output: Access level for UI controls.
+ * Side effects: None. Always display the actual project role on member rows.
+ */
+export function projectAccessRole(project?: { role: ProjectRole; isAppAdmin?: boolean }) {
+  return project?.isAppAdmin ? "OWNER" : project?.role;
+}
 export const executiveRoles = ["OWNER", "SENIOR_MANAGER"] as const;
 /** Purpose: Identify project-level report and reopening access. Inputs: Membership role. Output: Access flag. Side effects: None. */
 export function hasExecutiveAccess(role?: string | null) {

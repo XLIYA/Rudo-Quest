@@ -1,5 +1,9 @@
-import { assignedTo } from "./assignment-fields";
-import { executiveRoles, hasExecutiveAccess } from "@/lib/project-roles";
+import { accessRoleField, assignedTo } from "./assignment-fields";
+import {
+  executiveRoles,
+  hasExecutiveAccess,
+  projectAccessRole,
+} from "@/lib/project-roles";
 import { alias } from "drizzle-orm/pg-core";
 import { and, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
@@ -113,7 +117,7 @@ export async function getDashboardAggregate(input: {
     heatmap,
     // The four project cards are a preview. Management access covers every managed project.
     managedProjects: projectSummaries
-      .filter((p) => hasExecutiveAccess(p.role))
+      .filter((p) => hasExecutiveAccess(projectAccessRole(p)))
       .map(({ id, title }) => ({ id, title })),
     projects: projectSummaries
       .sort(
@@ -171,7 +175,7 @@ export async function executiveWorkload(
     .where(
       and(
         eq(projectMemberships.userId, userId),
-        inArray(projectMemberships.role, [...executiveRoles]),
+        inArray(accessRoleField, [...executiveRoles]),
         filters.projectId ? eq(projects.id, filters.projectId) : undefined,
       ),
     )
@@ -201,7 +205,7 @@ export async function executiveMembers(userId: string, projectId?: string) {
     .where(
       and(
         eq(projectMemberships.userId, userId),
-        inArray(projectMemberships.role, [...executiveRoles]),
+        inArray(accessRoleField, [...executiveRoles]),
         projectId ? eq(projects.id, projectId) : undefined,
       ),
     )

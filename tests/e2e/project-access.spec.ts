@@ -36,6 +36,7 @@ test("enforces project access, shared assignments, reversals and permanent delet
   const id = result.data.user!.id;
   const ctx = await browser.newContext({ baseURL });
   let project = "";
+  let otherProject = "";
   try {
     for (const [request, data] of [
       [page.request, { email, password }],
@@ -208,7 +209,96 @@ test("enforces project access, shared assignments, reversals and permanent delet
     expect(
       (await pool.query("select id from projects where id=$1", [project])).rowCount,
     ).toBe(0);
+    // Reverse the actors. The ordinary account owns this project and manages
+    // the local role of the seeded application administrator.
+    const other = await ctx.request.post("/api/projects", {
+      headers,
+      data: {
+        title: "Membership " + temp,
+        iconKey: "Rocket",
+        colorKey: "orange",
+        timeZone: "UTC",
+      },
+    });
+    expect(other.status()).toBe(201);
+    otherProject = (await other.json()).data.id;
+    const projectUrl = "/api/projects/" + otherProject;
+    const membersUrl = projectUrl + "/members";
+    const memberUrl = membersUrl + "/" + owner;
+    const visibleRole = async (expected: string) => {
+      const people = await ctx.request.get(membersUrl);
+      expect(people.status()).toBe(200);
+      const rows = (await people.json()).data;
+      expect(rows).toContainEqual(expect.objectContaining({ id: owner, role: expected }));
+      for (const row of rows) expect(row).not.toHaveProperty("isAppAdmin");
+      const summary = (await (await ctx.request.get(projectUrl)).json()).data;
+      expect(JSON.stringify(summary)).not.toContain("isAppAdmin");
+      const personal = (await (await page.request.get(projectUrl)).json()).data;
+      expect(personal).toMatchObject({ role: expected, isAppAdmin: true });
+    };
+    await visibleRole("MEMBER");
+    const settings = "/projects/" + otherProject + "/settings";
+    const managerPage = await ctx.newPage();
+    await managerPage.goto(settings);
+    const selector = managerPage.getByRole("combobox", { name: /Role for/ });
+    await expect(selector).toBeVisible({ timeout: 15000 });
+    await expect(managerPage.getByText("App administrator")).toHaveCount(0);
+    await selector.click();
+    await managerPage.getByRole("option", { name: "Viewer", exact: true }).click();
+    await expect(selector).toContainText("Viewer");
+    await visibleRole("VIEWER");
+    await page.goto(settings);
+    await expect(page.getByText("App administrator", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save project" })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: /Role for/ })).toContainText(
+      "Viewer",
+    );
+    const newTask = await page.request.post("/api/tasks", {
+      headers,
+      data: {
+        projectId: otherProject,
+        title: "Approval as viewer",
+        scheduledDate: "2026-12-16",
+        scheduledTimeZone: "UTC",
+      },
+    });
+    expect(newTask.status()).toBe(201);
+    const taskUrl = "/api/tasks/" + (await newTask.json()).data.id;
+    for (const status of ["PENDING_REVIEW", "COMPLETE", "DONE"]) {
+      const before = (await (await page.request.get(taskUrl)).json()).data;
+      expect(before.permissions).toMatchObject({
+        canApprove: true,
+        canDelete: true,
+        canTransition: true,
+      });
+      const moved = await page.request.post(taskUrl + "/move", {
+        headers,
+        data: { status, version: before.version },
+      });
+      expect(moved.status()).toBe(200);
+    }
+    const report = await page.request.get(
+      "/api/dashboard/executive?projectId=" + otherProject,
+    );
+    expect(report.status()).toBe(200);
+    const totals = (await report.json()).data;
+    expect(totals.workload.length).toBeGreaterThan(0);
+    expect(totals.members.length).toBeGreaterThan(0);
+    expect(totals.activity.items.length).toBeGreaterThan(0);
+    for (const role of ["TECH_LEAD", "ADMIN", "SENIOR_MANAGER", "MEMBER"]) {
+      expect(
+        (await ctx.request.patch(memberUrl, { headers, data: { role } })).status(),
+      ).toBe(200);
+      await visibleRole(role);
+    }
+    await page.goto("/projects");
+    await managerPage.close();
+    expect(
+      (await page.request.delete(projectUrl + "?permanent=true", { headers })).status(),
+    ).toBe(200);
   } finally {
+    if (otherProject)
+      await pool.query("delete from projects where id=$1", [otherProject]);
     if (project) await pool.query("delete from projects where id=$1", [project]);
     await ctx.close();
     await admin.auth.admin.deleteUser(id);

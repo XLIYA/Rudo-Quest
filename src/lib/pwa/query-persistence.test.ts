@@ -45,10 +45,30 @@ describe("user-scoped query persistence", () => {
     ).resolves.toBeNull();
   });
 
+  it("purges legacy member records with application-level flags before hydration", async () => {
+    const { restoreUserQueryCache } = await import("./query-persistence");
+    const client = new QueryClient();
+    const key = "rudo-query-cache-v4:user-one";
+    storage.set(key, {
+      version: 4,
+      userId: "user-one",
+      savedAt: Date.now(),
+      state: {
+        queries: [
+          { queryKey: ["project-members", "p"], state: { data: [{ isAppAdmin: true }] } },
+        ],
+        mutations: [],
+      },
+    });
+    await expect(restoreUserQueryCache(client, "user-one")).resolves.toBeNull();
+    expect(storage.has(key)).toBe(false);
+    expect(client.getQueryData(["project-members", "p"])).toBeUndefined();
+  });
+
   it("rejects expired cache entries", async () => {
     const { restoreUserQueryCache } = await import("./query-persistence");
     storage.set("rudo-query-cache-v4:user-one", {
-      version: 4,
+      version: 5,
       userId: "user-one",
       savedAt: Date.now() - 8 * 24 * 60 * 60 * 1000,
       state: { queries: [], mutations: [] },

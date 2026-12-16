@@ -1,7 +1,9 @@
 import { sql } from "drizzle-orm";
 import { tasks, projectMemberships, projects } from "@/db/schema";
-import type { ProfileSummary } from "@/types/domain";
+import type { ProfileSummary, ProjectRole } from "@/types/domain";
 export const adminField = sql<boolean>`exists (select 1 from application_admins aa where aa.user_id=${projectMemberships.userId})`;
+// Use only for authorization against the viewer's joined membership, never for public roles.
+export const accessRoleField = sql<ProjectRole>`case when ${adminField} then 'OWNER' else ${projectMemberships.role} end`;
 export const collaboratorFields = {
   isAppAdmin: adminField,
   projectArchivedAt: projects.archivedAt,

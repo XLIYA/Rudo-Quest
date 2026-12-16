@@ -1,4 +1,4 @@
-import { adminField, assignedTo } from "./assignment-fields";
+import { adminField, assignedTo, accessRoleField } from "./assignment-fields";
 import { addDays } from "date-fns";
 import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import {
@@ -56,8 +56,7 @@ export async function findProjectRole(
 export async function findProjectAccess(projectId: string, userId: string) {
   const rows = await getDb()
     .select({
-      role: projectMemberships.role,
-      isAppAdmin: adminField,
+      role: accessRoleField,
       archivedAt: projects.archivedAt,
       ownerId: projects.ownerId,
     })
@@ -73,7 +72,7 @@ export async function findProjectAccess(projectId: string, userId: string) {
   const row = rows[0];
   return row
     ? {
-        role: (row.isAppAdmin ? "OWNER" : row.role) as ProjectRole,
+        role: row.role,
         archivedAt: row.archivedAt,
         ownerId: row.ownerId,
       }
@@ -402,7 +401,7 @@ export async function listProjectSummaries(input: {
       colorKey: project.colorKey as ProjectColorKey,
       timeZone: project.timeZone,
       role: project.role as ProjectRole,
-      isAppAdmin: project.isAppAdmin,
+      ...(project.isAppAdmin ? { isAppAdmin: true } : {}),
       completedCount: Number(aggregate?.completedCount ?? 0),
       overdueCount: Number(aggregate?.overdueCount ?? 0),
       reviewCount: Number(aggregate?.reviewCount ?? 0),
@@ -475,7 +474,6 @@ export async function listProjectMembers(projectId: string) {
       displayName: profiles.displayName,
       avatarPath: profiles.avatarPath,
       role: projectMemberships.role,
-      isAppAdmin: adminField,
       joinedAt: projectMemberships.joinedAt,
     })
     .from(projectMemberships)
@@ -489,7 +487,6 @@ export async function listProjectMembers(projectId: string) {
     displayName: row.displayName,
     avatarUrl: profileAssetUrl(row.avatarPath, avatarUrls),
     role: row.role as ProjectRole,
-    isAppAdmin: row.isAppAdmin,
     joinedAt: row.joinedAt.toISOString(),
   }));
 }
@@ -646,11 +643,19 @@ export async function transitionInvitation(input: {
       .returning();
     if (!invitation) return null;
     if (input.status === "ACCEPTED") {
-      await tx.insert(projectMemberships).values({
-        projectId: invitation.projectId,
-        userId: invitation.invitedUserId,
-        role: invitation.role,
-      });
+      await tx
+        .insert(projectMemberships)
+        .values({
+          projectId: invitation.projectId,
+          userId: invitation.invitedUserId,
+          role: invitation.role,
+        })
+        .onConflictDoUpdate({
+          // A project-creation invite can coexist with an automatic membership.
+          target: [projectMemberships.projectId, projectMemberships.userId],
+          set: { role: invitation.role },
+          setWhere: and(adminField, eq(projectMemberships.role, "MEMBER")),
+        });
       await tx.insert(activityEvents).values({
         actorId: input.actorId,
         projectId: input.projectId,
@@ -726,6 +731,7 @@ export async function transitionInvitation(input: {
 export async function transferProjectOwnership(input: {
   projectId: string;
   currentOwnerId: string;
+  actorId: string;
   targetUserId: string;
 }) {
   return getDb().transaction(async (tx) => {
@@ -743,7 +749,7 @@ export async function transferProjectOwnership(input: {
     if (!target.length) return null;
     await tx
       .update(projectMemberships)
-      .set({ role: sql`case when ${adminField} then 'SENIOR_MANAGER' else 'ADMIN' end` })
+      .set({ role: "ADMIN" })
       .where(
         and(
           eq(projectMemberships.projectId, input.projectId),
@@ -769,7 +775,7 @@ export async function transferProjectOwnership(input: {
       .returning();
     if (newOwner) {
       await tx.insert(activityEvents).values({
-        actorId: input.currentOwnerId,
+        actorId: input.actorId,
         projectId: input.projectId,
         eventType: "PROJECT_UPDATED",
       });
@@ -798,7 +804,6 @@ export async function updateMemberRole(input: {
         eq(projectMemberships.projectId, input.projectId),
         eq(projectMemberships.userId, input.userId),
         ne(projectMemberships.role, "OWNER"),
-        sql`not ${adminField}`,
         eq(projectMemberships.role, input.previousRole ?? ""),
       ),
     )

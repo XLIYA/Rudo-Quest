@@ -1,3 +1,4 @@
+import { accessRoleField } from "./assignment-fields";
 import { isProjectManager } from "@/lib/project-roles";
 import { and, desc, eq, gt, isNull, lte } from "drizzle-orm";
 import { AppError } from "@/lib/api/errors";
@@ -83,7 +84,7 @@ async function lockAttachmentParent(tx: DbExecutor, taskId: string, userId: stri
     throw new AppError("CONFLICT", 409, "Task is read-only.");
   if (task.projectId) {
     const [access] = await tx
-      .select({ role: projectMemberships.role, archived: projects.archivedAt })
+      .select({ role: accessRoleField, archived: projects.archivedAt })
       .from(projectMemberships)
       .innerJoin(projects, eq(projects.id, projectMemberships.projectId))
       .where(and(eq(projects.id, task.projectId), eq(projectMemberships.userId, userId)))
