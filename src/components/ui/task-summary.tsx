@@ -5,6 +5,7 @@ import { AppAvatar } from "./app-avatar";
 import { TaskClassification, StatusBadge } from "./task-classification";
 import { BidiText } from "@/components/shared/bidi-text";
 import { cn } from "@/lib/utils/cn";
+import { LocalTimestamp } from "@/components/shared/local-timestamp";
 
 /** Purpose: Open a task from a list or history with scannable metadata.
  * Inputs: Task, context, optional styling and open callback. Output: Responsive task card.
@@ -83,16 +84,13 @@ export function TaskSummary({
         )}
       >
         <CalendarDays className="size-4 shrink-0" />
-        {date
-          ? label +
-            " · " +
-            new Date(date).toLocaleString(undefined, {
-              ...(showProject ? ({ hour: "numeric", minute: "2-digit" } as const) : {}),
-              month: "short",
-              day: "numeric",
-              year: "numeric",
-            })
-          : "No deadline"}
+        {date ? (
+          <>
+            {label} · <LocalTimestamp value={date} dateOnly={!showProject} />
+          </>
+        ) : (
+          "No deadline"
+        )}
       </span>
       <StatusBadge
         status={task.status}

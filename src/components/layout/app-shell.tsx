@@ -626,7 +626,7 @@ export function AppShell({
         {showQuickAdd && <MobileAddTask href="/weekly?quickAdd=1" />}
       </div>
       <nav
-        className="relative z-20 grid min-w-0 grid-cols-3 border-t-2 border-border bg-surface pb-[var(--safe-bottom)] ps-[calc(0.25rem+env(safe-area-inset-left))] pe-[calc(0.25rem+env(safe-area-inset-right))] md:hidden"
+        className="relative z-20 grid min-w-0 grid-cols-3 border-t border-border bg-surface pb-[var(--safe-bottom)] ps-[calc(0.25rem+env(safe-area-inset-left))] pe-[calc(0.25rem+env(safe-area-inset-right))] md:hidden"
         aria-label="Mobile primary"
       >
         {navItems.map((item) => {
@@ -658,7 +658,7 @@ export function AppShell({
               <span className="block max-w-full truncate text-center text-[10px] leading-3">
                 {item.mobileLabel}
               </span>
-              <LinkPendingIndicator />
+              <LinkPendingIndicator compact />
             </Link>
           );
         })}

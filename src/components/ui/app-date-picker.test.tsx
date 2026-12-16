@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { expect, it, vi } from "vitest";
@@ -25,7 +25,11 @@ it("selects calendar dates, clears draft errors and returns focus to its trigger
   const user = userEvent.setup();
   fireEvent.change(screen.getByLabelText("Date"), { target: { value: "invalid" } });
   await user.click(screen.getByRole("button", { name: "Open Date calendar" }));
-  await user.click(screen.getByRole("button", { name: /September 28th, 2026/ }));
+  // Wait for Vitest to compile the real on-demand module before querying its buttons.
+  await act(async () => {
+    await import("./date-picker-calendar");
+  });
+  await user.click(await screen.findByRole("button", { name: /September 28th, 2026/ }));
   expect(screen.getByLabelText("Date")).toHaveValue("2026-09-28");
   expect(screen.getByLabelText("Date")).toBeValid();
   expect(screen.getByRole("button", { name: "Open Date calendar" })).toHaveFocus();

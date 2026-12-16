@@ -95,12 +95,20 @@ export async function createProject(
 
 /**
  * Purpose: Read a single visible project.
- * Inputs: Actor ID and project ID.
+ * Inputs: Actor ID, project ID and optional member preview preference.
  * Output: Project summary.
  * Side effects: Reads project membership.
  */
-export async function getProject(userId: string, projectId: string) {
-  const project = await findProjectSummary(projectId, userId);
+export async function getProject(
+  userId: string,
+  projectId: string,
+  options?: { includeMemberPreview?: boolean },
+) {
+  const project = await findProjectSummary(
+    projectId,
+    userId,
+    options?.includeMemberPreview,
+  );
   if (!project) throw new AppError("NOT_FOUND", 404, "Project not found.");
   return project;
 }

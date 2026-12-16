@@ -12,6 +12,7 @@ import {
   gte,
   isNull,
   isNotNull,
+  lt,
   lte,
   ne,
   or,
@@ -190,7 +191,7 @@ export async function listWeekTasks(input: {
   to: string;
   projectId?: string;
   personalOnly?: boolean;
-  overdueOnly?: boolean;
+  includeOverdueBefore?: Date;
   incompleteOnly?: boolean;
   includeOpenOutsideWeek?: boolean;
   includeDoneOutsideWeek?: boolean;
@@ -257,16 +258,20 @@ export async function listWeekTasks(input: {
     )
     .where(
       and(
-        input.overdueOnly
-          ? sql`${tasks.deadlineAt} < now()`
-          : or(
-              and(
-                input.from ? gte(tasks.scheduledDate, input.from) : undefined,
-                lte(tasks.scheduledDate, input.to),
-              ),
-              input.includeOpenOutsideWeek ? ne(tasks.status, "DONE") : undefined,
-              input.includeDoneOutsideWeek ? eq(tasks.status, "DONE") : undefined,
-            ),
+        or(
+          and(
+            input.from ? gte(tasks.scheduledDate, input.from) : undefined,
+            lte(tasks.scheduledDate, input.to),
+          ),
+          input.includeOverdueBefore
+            ? and(
+                lt(tasks.deadlineAt, input.includeOverdueBefore),
+                ne(tasks.status, "DONE"),
+              )
+            : undefined,
+          input.includeOpenOutsideWeek ? ne(tasks.status, "DONE") : undefined,
+          input.includeDoneOutsideWeek ? eq(tasks.status, "DONE") : undefined,
+        ),
         input.incompleteOnly ? ne(tasks.status, "DONE") : undefined,
         input.assignedOnly ? assignedTo(input.userId) : undefined,
         input.projectId ? eq(tasks.projectId, input.projectId) : undefined,
@@ -808,17 +813,16 @@ export async function listCompletionCounts(input: {
 }
 
 /**
- * Purpose: Read dashboard task rows for date range aggregation.
- * Inputs: User ID and date bounds.
- * Output: Task DTOs.
- * Side effects: Reads week tasks.
+ * Purpose: Fetch the week and unfinished overdue work once, even when they overlap.
+ * Inputs: User ID, date bounds and a shared deadline cutoff.
+ * Output: Unique visible task DTOs.
+ * Side effects: Reads tasks and resolves their avatars in one batch.
  */
 export async function listDashboardTasks(input: {
   userId: string;
-  from?: string;
+  from: string;
   to: string;
-  overdueOnly?: boolean;
-  incompleteOnly?: boolean;
+  includeOverdueBefore: Date;
 }) {
   return listWeekTasks(input);
 }

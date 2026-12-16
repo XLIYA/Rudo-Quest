@@ -20,6 +20,8 @@ import {
 import { ActivityFeedItem } from "@/components/shared/activity-feed-item";
 import { BidiText } from "@/components/shared/bidi-text";
 import { BoundedCardList } from "@/components/shared/bounded-card-list";
+import { ProgressiveRows } from "@/components/shared/progressive-rows";
+import { useHydrated } from "@/hooks/use-hydrated";
 import { Columns3, Network, ChartNoAxesCombined } from "lucide-react";
 import { ProjectProgress } from "./project-progress";
 import { TaskDifficulty } from "@/components/ui/task-difficulty";
@@ -105,11 +107,17 @@ import { TaskClassification } from "@/components/ui/task-classification";
 
 /**
  * Purpose: Render project detail with tasks, members, GitHub status, and activity.
- * Inputs: Project route parameter and optional server-fetched summary.
+ * Inputs: Project route parameter and optional server-fetched summary and board.
  * Output: Project detail UI.
  * Side effects: Fetches project, tasks, and activity data.
  */
-export function ProjectDetailScreen({ initial }: { initial?: ProjectSummary } = {}) {
+export function ProjectDetailScreen({
+  initial,
+  board,
+}: {
+  initial?: ProjectSummary;
+  board?: { weekStart: string; tasks: TaskDto[]; now: number };
+} = {}) {
   const params = useParams<{ projectId: string }>();
   const projectId = params.projectId;
   const project = useQuery({
@@ -125,10 +133,13 @@ export function ProjectDetailScreen({ initial }: { initial?: ProjectSummary } = 
     project.data?.timeZone ??
     profile.data?.timeZone ??
     Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const currentDate = getDateInTimeZone(new Date(), calendarTimeZone);
+  const snapshot = initial?.id === projectId ? board : undefined;
+  const [now, setNow] = useState(() => snapshot?.now ?? Date.now());
+  const currentDate = getDateInTimeZone(new Date(now), calendarTimeZone);
   const weekStart = getMondayWeekStart(parseISO(currentDate));
   const tasks = useQuery({
     queryKey: [...queryKeys.tasksWeek(weekStart), projectId],
+    initialData: snapshot?.weekStart === weekStart ? snapshot.tasks : undefined,
     queryFn: ({ signal }) =>
       apiGet<TaskDto[]>(
         `/api/tasks/week?weekStart=${weekStart}&projectId=${projectId}`,
@@ -175,7 +186,6 @@ export function ProjectDetailScreen({ initial }: { initial?: ProjectSummary } = 
     activityOpen = tab === "Activity";
   const [view, setView] = useState("Board");
   const [filters, setFilters] = useState(initialBoardFilters);
-  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30000);
     return () => clearInterval(timer);
@@ -493,9 +503,11 @@ export function ProjectDetailScreen({ initial }: { initial?: ProjectSummary } = 
             label="Project task list"
             className="max-h-[36rem] px-3 pb-5 md:px-4"
           >
-            {filtered.map((task) => (
-              <TaskSummary key={task.id} task={task} onOpen={setSelectedTask} />
-            ))}
+            <ProgressiveRows>
+              {filtered.map((task) => (
+                <TaskSummary key={task.id} task={task} onOpen={setSelectedTask} />
+              ))}
+            </ProgressiveRows>
           </BoundedCardList>
         ) : view === "Graph" ? (
           <TaskGraph tasks={filtered} onOpen={setSelectedTask} />
@@ -690,9 +702,11 @@ function ProjectTaskCollection({
       label={kind === "completed" ? "Completed project tasks" : "Missed project tasks"}
       className="max-h-[32rem]"
     >
-      {tasks.map((task) => (
-        <TaskSummary task={task} key={task.id} kind={kind} onOpen={onOpen} />
-      ))}
+      <ProgressiveRows>
+        {tasks.map((task) => (
+          <TaskSummary task={task} key={task.id} kind={kind} onOpen={onOpen} />
+        ))}
+      </ProgressiveRows>
     </BoundedCardList>
   );
 }
@@ -832,72 +846,74 @@ function ProjectKanban({
               </span>
             </header>
             <div className="grid min-w-0 max-h-[min(70dvh,52rem)] overflow-y-auto grid-cols-1 content-start gap-3 p-1 pb-2">
-              {columnTasks.map((task, index) => (
-                <div
-                  key={task.id}
-                  onDrop={(e) => {
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    const after = e.clientY > rect.top + rect.height / 2;
-                    const next = columnTasks[index + 1];
-                    dropTask(e, column.status, after ? (next?.id ?? null) : task.id);
-                  }}
-                >
-                  <KanbanTaskCard
-                    late={overdue(task, now)}
-                    task={task}
-                    disabled={disabled || pending}
-                    dragging={draggedId === task.id}
-                    onDragStart={(event) => {
-                      event.dataTransfer.effectAllowed = "move";
-                      event.dataTransfer.setData("text/rudo-task", task.id);
-                      setDraggedId(task.id);
+              <ProgressiveRows initialCount={4}>
+                {columnTasks.map((task, index) => (
+                  <div
+                    key={task.id}
+                    onDrop={(e) => {
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const after = e.clientY > rect.top + rect.height / 2;
+                      const next = columnTasks[index + 1];
+                      dropTask(e, column.status, after ? (next?.id ?? null) : task.id);
                     }}
-                    onDragEnd={() => {
-                      setDraggedId(null);
-                      setOverStatus(null);
-                    }}
-                    onOpen={() => onOpen(task)}
-                    onMove={(status) => onMove(task, status)}
-                  />
-                  {manual &&
-                    task.status !== "DONE" &&
-                    task.permissions.canTransition &&
-                    columnTasks.length > 1 && (
-                      <div className="mt-1 flex justify-end gap-1 text-xs">
-                        <AppButton
-                          variant="ghost"
-                          size="sm"
-                          aria-label="Move up"
-                          title="Move up"
-                          className="size-9 min-h-9 p-0"
-                          disabled={disabled || pending || task === columnTasks[0]}
-                          onClick={() =>
-                            onMove(task, column.status, columnTasks[index - 1]?.id)
-                          }
-                        >
-                          <ChevronUp className="size-4" aria-hidden />
-                        </AppButton>
-                        <AppButton
-                          variant="ghost"
-                          size="sm"
-                          aria-label="Move down"
-                          title="Move down"
-                          className="size-9 min-h-9 p-0"
-                          disabled={disabled || pending || task === columnTasks.at(-1)}
-                          onClick={() =>
-                            onMove(
-                              task,
-                              column.status,
-                              columnTasks[index + 2]?.id ?? null,
-                            )
-                          }
-                        >
-                          <ChevronDown className="size-4" aria-hidden />
-                        </AppButton>
-                      </div>
-                    )}
-                </div>
-              ))}
+                  >
+                    <KanbanTaskCard
+                      late={overdue(task, now)}
+                      task={task}
+                      disabled={disabled || pending}
+                      dragging={draggedId === task.id}
+                      onDragStart={(event) => {
+                        event.dataTransfer.effectAllowed = "move";
+                        event.dataTransfer.setData("text/rudo-task", task.id);
+                        setDraggedId(task.id);
+                      }}
+                      onDragEnd={() => {
+                        setDraggedId(null);
+                        setOverStatus(null);
+                      }}
+                      onOpen={() => onOpen(task)}
+                      onMove={(status) => onMove(task, status)}
+                    />
+                    {manual &&
+                      task.status !== "DONE" &&
+                      task.permissions.canTransition &&
+                      columnTasks.length > 1 && (
+                        <div className="mt-1 flex justify-end gap-1 text-xs">
+                          <AppButton
+                            variant="ghost"
+                            size="sm"
+                            aria-label="Move up"
+                            title="Move up"
+                            className="size-9 min-h-9 p-0"
+                            disabled={disabled || pending || task === columnTasks[0]}
+                            onClick={() =>
+                              onMove(task, column.status, columnTasks[index - 1]?.id)
+                            }
+                          >
+                            <ChevronUp className="size-4" aria-hidden />
+                          </AppButton>
+                          <AppButton
+                            variant="ghost"
+                            size="sm"
+                            aria-label="Move down"
+                            title="Move down"
+                            className="size-9 min-h-9 p-0"
+                            disabled={disabled || pending || task === columnTasks.at(-1)}
+                            onClick={() =>
+                              onMove(
+                                task,
+                                column.status,
+                                columnTasks[index + 2]?.id ?? null,
+                              )
+                            }
+                          >
+                            <ChevronDown className="size-4" aria-hidden />
+                          </AppButton>
+                        </div>
+                      )}
+                  </div>
+                ))}
+              </ProgressiveRows>
               {!columnTasks.length ? (
                 <div
                   className={cn(
@@ -926,6 +942,19 @@ function canMoveTo(task: TaskDto, status: TaskStatus) {
       Boolean(task.permissions.canApprove)
     );
   return true;
+}
+
+let shortDate: Intl.DateTimeFormat | undefined;
+
+function ScheduledDay({ date }: { date: string }) {
+  const hydrated = useHydrated();
+  if (!hydrated) return date.slice(5);
+  shortDate ??= new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+  return shortDate.format(new Date(date));
 }
 
 function KanbanTaskCard({
@@ -1004,10 +1033,7 @@ function KanbanTaskCard({
               className="ms-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] text-text-secondary"
             >
               <Calendar className="size-3 shrink-0" />
-              {new Date(task.scheduledDate + "T12:00:00").toLocaleDateString(undefined, {
-                month: "short",
-                day: "numeric",
-              })}
+              <ScheduledDay date={task.scheduledDate} />
             </time>
           </span>
         </AppButton>

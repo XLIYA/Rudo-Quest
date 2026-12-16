@@ -6,7 +6,7 @@ import type { Route } from "next";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { z } from "zod";
+import * as z from "zod/mini";
 import { AppToast } from "@/components/ui/app-toast";
 import { apiMutation, normalizeApiClientError } from "@/lib/api/client";
 import { AppButton } from "@/components/ui/app-button";
@@ -18,13 +18,23 @@ import { EmailRecoveryActions } from "./email-recovery";
 if (typeof window !== "undefined") z.config({ jitless: true });
 
 const loginSchema = z.object({
-  email: z.email(),
-  password: z.string().min(1),
+  email: z.email("Enter a valid email address."),
+  password: z.string().check(z.minLength(1, "Enter your password.")),
 });
 
-const signupSchema = loginSchema.extend({
-  displayName: z.string().min(2).max(60),
-  password: z.string().min(8).max(128),
+const signupSchema = z.extend(loginSchema, {
+  displayName: z
+    .string()
+    .check(
+      z.minLength(2, "Use at least 2 characters."),
+      z.maxLength(60, "Use at most 60 characters."),
+    ),
+  password: z
+    .string()
+    .check(
+      z.minLength(8, "Use at least 8 characters."),
+      z.maxLength(128, "Use at most 128 characters."),
+    ),
 });
 
 type AuthValues = {

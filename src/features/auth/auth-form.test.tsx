@@ -23,6 +23,14 @@ describe("getSafePostLoginPath", () => {
 });
 
 describe("AuthForm", () => {
+  it("reports missing credentials before submitting a request", async () => {
+    const user = userEvent.setup();
+    render(<AuthForm mode="login" />);
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("Enter a valid email address.")).toBeVisible();
+    expect(screen.getByText("Enter your password.")).toBeVisible();
+  });
+
   it("toggles password visibility with an accessible control", async () => {
     const user = userEvent.setup();
     render(<AuthForm mode="login" />);

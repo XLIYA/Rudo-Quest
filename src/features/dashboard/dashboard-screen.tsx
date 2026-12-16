@@ -23,6 +23,7 @@ import { AppButton } from "@/components/ui/app-button";
 import { AppSkeleton } from "@/components/ui/app-skeleton";
 import { ActivityHeatmap } from "@/components/shared/activity-heatmap";
 import { BoundedCardList } from "@/components/shared/bounded-card-list";
+import { ProgressiveRows } from "@/components/shared/progressive-rows";
 import { PageHeader } from "@/components/shared/page-header";
 import { BidiText } from "@/components/shared/bidi-text";
 import { TaskRow } from "@/components/ui/task-row";
@@ -236,45 +237,49 @@ export function DashboardScreen({
                 label="Today's tasks"
                 className="max-h-[24rem] gap-3 lg:max-h-none"
               >
-                {todayGroups.map(([key, group]) => (
-                  <section key={key} className="grid min-w-0 grid-cols-1 gap-2">
-                    <div className="flex min-w-0 items-center justify-between gap-3">
-                      <h3 className="min-w-0 truncate text-sm font-semibold">
-                        <BidiText>{group.title}</BidiText>
-                      </h3>
+                <ProgressiveRows>
+                  {todayGroups.map(([key, group]) => (
+                    <section key={key} className="grid min-w-0 grid-cols-1 gap-2">
+                      <div className="flex min-w-0 items-center justify-between gap-3">
+                        <h3 className="min-w-0 truncate text-sm font-semibold">
+                          <BidiText>{group.title}</BidiText>
+                        </h3>
 
-                      <Link
-                        href={`/weekly?date=${todayDate}`}
-                        className="inline-flex min-h-11 shrink-0 items-center text-xs font-semibold text-brand hover:underline"
-                      >
-                        Open in Weekly
-                      </Link>
-                    </div>
+                        <Link
+                          href={`/weekly?date=${todayDate}`}
+                          className="inline-flex min-h-11 shrink-0 items-center text-xs font-semibold text-brand hover:underline"
+                        >
+                          Open in Weekly
+                        </Link>
+                      </div>
 
-                    <div className="grid min-w-0 gap-2">
-                      {group.tasks.map((task) => (
-                        <TaskRow
-                          key={task.id}
-                          task={task}
-                          disabled={!online}
-                          onOpen={(target) => setSelectedTask(target)}
-                          onStart={(target) =>
-                            taskMutation.mutate({
-                              task: target,
-                              action: "start",
-                            })
-                          }
-                          onCompleteToggle={(target) =>
-                            taskMutation.mutate({
-                              task: target,
-                              ...taskStep(target).mutation,
-                            })
-                          }
-                        />
-                      ))}
-                    </div>
-                  </section>
-                ))}
+                      <div className="grid min-w-0 gap-2">
+                        <ProgressiveRows>
+                          {group.tasks.map((task) => (
+                            <TaskRow
+                              key={task.id}
+                              task={task}
+                              disabled={!online}
+                              onOpen={(target) => setSelectedTask(target)}
+                              onStart={(target) =>
+                                taskMutation.mutate({
+                                  task: target,
+                                  action: "start",
+                                })
+                              }
+                              onCompleteToggle={(target) =>
+                                taskMutation.mutate({
+                                  task: target,
+                                  ...taskStep(target).mutation,
+                                })
+                              }
+                            />
+                          ))}
+                        </ProgressiveRows>
+                      </div>
+                    </section>
+                  ))}
+                </ProgressiveRows>
               </BoundedCardList>
             ) : (
               <AppEmptyState

@@ -224,7 +224,7 @@ test("responsive navigation, task difficulty, and atomic reward lifecycle", asyn
     await expect(mobileNav.locator("[data-mobile-add-task]")).toHaveCount(0);
     const navBounds = (await mobileNav.boundingBox())!;
     const addBounds = (await addTask.boundingBox())!;
-    expect(navBounds.height - 34).toBeLessThanOrEqual(50);
+    expect(navBounds.height - 34).toBe(50);
     expect(navBounds.y + navBounds.height).toBe(667);
     expect(addBounds.width).toBeGreaterThanOrEqual(44);
     expect(addBounds.y + addBounds.height).toBeLessThanOrEqual(navBounds.y - 10);
@@ -238,6 +238,15 @@ test("responsive navigation, task difficulty, and atomic reward lifecycle", asyn
     await expect(createSheet).toBeVisible();
     const closeSheet = createSheet.getByRole("button", { name: "Close dialog" });
     expect((await closeSheet.boundingBox())!.y).toBeGreaterThanOrEqual(59);
+    const dateTrigger = createSheet.getByRole("button", {
+      name: "Open Deadline date calendar",
+    });
+    await dateTrigger.click();
+    await expect(
+      page.getByRole("combobox", { name: "Month", exact: true }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dateTrigger).toBeFocused();
     await closeSheet.click();
     await expect(createSheet).toBeHidden();
     const mobileNotificationButton = page

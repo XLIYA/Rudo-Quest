@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { PageHeader } from "@/components/shared/page-header";
+import { ProgressiveRows } from "@/components/shared/progressive-rows";
 import { LocalTimestamp } from "@/components/shared/local-timestamp";
 import { BidiText } from "@/components/shared/bidi-text";
 import { AppButton } from "@/components/ui/app-button";
@@ -129,85 +130,92 @@ export function NotificationsPanel({ compact = false }: { compact?: boolean }) {
           aria-label="Notifications list"
         >
           <div className="divide-y divide-border">
-            {notifications.map((notification) => {
-              const Icon = notificationIcons[notification.type];
-              const unread = !notification.readAt;
-              return (
-                <article
-                  key={notification.id}
-                  className={cn(
-                    "relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3 px-4 py-4 transition-colors duration-150",
-                    unread ? "bg-brand-soft/20" : "bg-surface hover:bg-surface-muted/60",
-                  )}
-                >
-                  {unread ? (
-                    <span
-                      className="absolute left-1.5 top-8 size-1.5 rounded-full bg-brand"
-                      aria-hidden="true"
-                    />
-                  ) : null}
-                  <span
+            <ProgressiveRows initialCount={8}>
+              {notifications.map((notification) => {
+                const Icon = notificationIcons[notification.type];
+                const unread = !notification.readAt;
+                return (
+                  <article
+                    key={notification.id}
                     className={cn(
-                      "inline-flex size-9 items-center justify-center rounded-xl",
+                      "relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3 px-4 py-4 transition-colors duration-150",
                       unread
-                        ? "bg-brand-soft text-brand"
-                        : "bg-surface-muted text-text-tertiary",
+                        ? "bg-brand-soft/20"
+                        : "bg-surface hover:bg-surface-muted/60",
                     )}
                   >
-                    <Icon className="size-4" aria-hidden="true" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
-                      <h2
-                        className={cn("text-sm", unread ? "font-bold" : "font-semibold")}
-                      >
-                        <BidiText>{notification.title}</BidiText>
-                      </h2>
-                      <LocalTimestamp
-                        value={notification.createdAt}
-                        className="font-mono text-[11px] text-text-tertiary"
+                    {unread ? (
+                      <span
+                        className="absolute left-1.5 top-8 size-1.5 rounded-full bg-brand"
+                        aria-hidden="true"
                       />
-                    </div>
-                    {notification.body ? (
-                      <p className="mt-1 text-sm leading-5 text-text-secondary">
-                        {notification.body}
-                      </p>
                     ) : null}
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      {notification.type === "PROJECT_INVITATION" ? (
-                        <InvitationActions
-                          notification={notification}
-                          disabled={!online || invitation.isPending}
-                          onAction={(input) => invitation.mutate(input)}
-                        />
-                      ) : null}
-                      {notification.href &&
-                      !(
-                        notification.type === "PROJECT_INVITATION" &&
-                        notification.href.includes("?invitation=")
-                      ) ? (
-                        <Link
-                          className="inline-flex min-h-9 items-center rounded-md px-2 text-xs font-semibold text-quest hover:bg-surface hover:underline"
-                          href={notification.href as Route}
-                        >
-                          Open
-                        </Link>
-                      ) : null}
-                    </div>
-                  </div>
-                  {unread ? (
-                    <AppIconButton
-                      label={`Mark ${notification.title} as read`}
-                      className="size-11 min-h-11 min-w-11"
-                      onClick={() => read.mutate({ id: notification.id })}
-                      disabled={!online || read.isPending}
+                    <span
+                      className={cn(
+                        "inline-flex size-9 items-center justify-center rounded-xl",
+                        unread
+                          ? "bg-brand-soft text-brand"
+                          : "bg-surface-muted text-text-tertiary",
+                      )}
                     >
-                      <Check className="size-4" aria-hidden="true" />
-                    </AppIconButton>
-                  ) : null}
-                </article>
-              );
-            })}
+                      <Icon className="size-4" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
+                        <h2
+                          className={cn(
+                            "text-sm",
+                            unread ? "font-bold" : "font-semibold",
+                          )}
+                        >
+                          <BidiText>{notification.title}</BidiText>
+                        </h2>
+                        <LocalTimestamp
+                          value={notification.createdAt}
+                          className="font-mono text-[11px] text-text-tertiary"
+                        />
+                      </div>
+                      {notification.body ? (
+                        <p className="mt-1 text-sm leading-5 text-text-secondary">
+                          {notification.body}
+                        </p>
+                      ) : null}
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        {notification.type === "PROJECT_INVITATION" ? (
+                          <InvitationActions
+                            notification={notification}
+                            disabled={!online || invitation.isPending}
+                            onAction={(input) => invitation.mutate(input)}
+                          />
+                        ) : null}
+                        {notification.href &&
+                        !(
+                          notification.type === "PROJECT_INVITATION" &&
+                          notification.href.includes("?invitation=")
+                        ) ? (
+                          <Link
+                            className="inline-flex min-h-9 items-center rounded-md px-2 text-xs font-semibold text-quest hover:bg-surface hover:underline"
+                            href={notification.href as Route}
+                          >
+                            Open
+                          </Link>
+                        ) : null}
+                      </div>
+                    </div>
+                    {unread ? (
+                      <AppIconButton
+                        label={`Mark ${notification.title} as read`}
+                        className="size-11 min-h-11 min-w-11"
+                        onClick={() => read.mutate({ id: notification.id })}
+                        disabled={!online || read.isPending}
+                      >
+                        <Check className="size-4" aria-hidden="true" />
+                      </AppIconButton>
+                    ) : null}
+                  </article>
+                );
+              })}
+            </ProgressiveRows>
           </div>
           <div className="p-3">
             <AppPagination

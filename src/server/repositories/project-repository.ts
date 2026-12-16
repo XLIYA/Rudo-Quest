@@ -431,14 +431,19 @@ export async function listProjectSummaries(input: {
 
 /**
  * Purpose: Read a project if visible to a user.
- * Inputs: Project ID and user ID.
+ * Inputs: Project ID, user ID and whether the caller needs member avatars.
  * Output: Project summary with role.
  * Side effects: Reads project summaries.
  */
-export async function findProjectSummary(projectId: string, userId: string) {
+export async function findProjectSummary(
+  projectId: string,
+  userId: string,
+  includeMemberPreview = true,
+) {
   const projectsForUser = await listProjectSummaries({
     userId,
     projectId,
+    includeMemberPreview,
     archived: "all",
   });
   return projectsForUser.find((project) => project.id === projectId) ?? null;

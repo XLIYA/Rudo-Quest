@@ -72,17 +72,15 @@ export async function getDashboardAggregate(input: {
   profileTimeZone?: string;
 }): Promise<DashboardAggregate> {
   const calendar = calendarFor(input.userId, input.profileTimeZone);
-  const [{ today }, tasks, overdue, heatmap, projectSummaries] = await Promise.all([
+  const cutoff = new Date();
+  const [{ today }, tasks, heatmap, projectSummaries] = await Promise.all([
     calendar,
-    listDashboardTasks({ userId: input.userId, from: input.from, to: input.to }),
-    calendar.then(({ today }) =>
-      listDashboardTasks({
-        userId: input.userId,
-        to: format(subDays(new Date(`${today}T00:00:00.000Z`), 1), "yyyy-MM-dd"),
-        overdueOnly: true,
-        incompleteOnly: true,
-      }),
-    ),
+    listDashboardTasks({
+      userId: input.userId,
+      from: input.from,
+      to: input.to,
+      includeOverdueBefore: cutoff,
+    }),
     calendar.then((value) => completionHeatmap(input.userId, value)),
     listProjectSummaries({
       userId: input.userId,
@@ -90,27 +88,31 @@ export async function getDashboardAggregate(input: {
       includeMemberPreview: false,
     }),
   ]);
-  const overdueIds = new Set(overdue.map((task) => task.id));
-  const todayTasks = tasks.filter(
-    (task) => task.scheduledDate === today && task.status !== "DONE",
-  );
-  const weekDays = Array.from({ length: 7 }, (_, index) =>
-    format(addDays(new Date(`${input.from}T00:00:00.000Z`), index), "yyyy-MM-dd"),
-  );
-  const days = weekDays.map((date) => {
-    const dayTasks = tasks.filter((task) => task.scheduledDate === date);
-    return {
-      date,
-      completed: dayTasks.filter((task) => task.status === "DONE").length,
-      total: dayTasks.length,
-    };
-  });
+  const days = Array.from({ length: 7 }, (_, index) => ({
+    date: format(addDays(new Date(`${input.from}T00:00:00.000Z`), index), "yyyy-MM-dd"),
+    total: 0,
+    completed: 0,
+  }));
+  const byDate = new Map(days.map((day) => [day.date, day]));
+  const overdue: typeof tasks = [];
+  const todayTasks: typeof tasks = [];
+  for (const task of tasks) {
+    const day = byDate.get(task.scheduledDate);
+    if (day && task.scheduledDate <= input.to) {
+      day.total++;
+      if (task.status === "DONE") day.completed++;
+    }
+    if (task.status === "DONE") continue;
+    if (task.deadlineAt && Date.parse(task.deadlineAt) < cutoff.getTime())
+      overdue.push(task);
+    else if (task.scheduledDate === today) todayTasks.push(task);
+  }
   const completed = days.reduce((sum, day) => sum + day.completed, 0);
   const total = days.reduce((sum, day) => sum + day.total, 0);
   return {
     today: {
       overdue,
-      tasks: todayTasks.filter((task) => !overdueIds.has(task.id)),
+      tasks: todayTasks,
     },
     weeklyProgress: {
       completed,
