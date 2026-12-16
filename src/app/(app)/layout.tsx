@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { AppError } from "@/lib/api/errors";
 import { AppShell } from "@/components/layout/app-shell";
-import { shellUser, shellProfile } from "@/server/auth/shell-data";
+import { shellUser } from "@/server/auth/shell-data";
+import { getMyProfile } from "@/server/services/profile-service";
 import { getNotifications } from "@/server/services/notification-service";
 
 /**
@@ -26,7 +27,7 @@ export default async function ProtectedLayout({ children }: { children: ReactNod
     throw error;
   }
   const [profile, notifications] = await Promise.allSettled([
-    shellProfile(user.id),
+    getMyProfile(user.id),
     getNotifications(user.id),
   ]);
   const initialProfile = profile.status === "fulfilled" ? profile.value : undefined;

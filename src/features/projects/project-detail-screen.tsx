@@ -759,10 +759,20 @@ function ProjectKanban({
   onOpen: (task: TaskDto) => void;
   onMove: (task: TaskDto, status: TaskStatus, beforeId?: string | null) => void;
 }) {
+  const columns = useMemo(() => {
+    const groups = new Map<TaskStatus, TaskDto[]>();
+    for (const task of tasks) {
+      const group = groups.get(task.status);
+      if (group) group.push(task);
+      else groups.set(task.status, [task]);
+    }
+    return kanbanColumns.map((column) => ({
+      ...column,
+      tasks: groups.get(column.status) ?? [],
+    }));
+  }, [tasks]);
   const [mobileColumn, setMobileColumn] = useState<TaskStatus>(
-    () =>
-      kanbanColumns.find((c) => tasks.some((t) => t.status === c.status))?.status ??
-      "TODO",
+    () => columns.find((column) => column.tasks.length)?.status ?? "TODO",
   );
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [overStatus, setOverStatus] = useState<TaskStatus | null>(null);
@@ -796,13 +806,13 @@ function ProjectKanban({
         label="Board column"
         value={mobileColumn}
         onValueChange={(value) => setMobileColumn(value as TaskStatus)}
-        options={kanbanColumns.map((c) => ({
+        options={columns.map((c) => ({
           value: c.status,
-          label: c.title + " · " + tasks.filter((t) => t.status === c.status).length,
+          label: c.title + " · " + c.tasks.length,
         }))}
       />
-      {kanbanColumns.map((column) => {
-        const columnTasks = tasks.filter((task) => task.status === column.status);
+      {columns.map((column) => {
+        const columnTasks = column.tasks;
         const Icon = column.icon;
         const activeDrop = overStatus === column.status && draggedId;
         return (

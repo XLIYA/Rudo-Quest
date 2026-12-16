@@ -122,11 +122,21 @@ test("100 tasks stay consistent across board, history, reports and viewports", a
       const before = Date.now();
       const response = await page.goto("/projects/" + projectId);
       expect(response?.ok()).toBe(true);
-      expect(
-        (await response!.text()).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ""),
-      ).toContain(projectTitle);
+      const html = (await response!.text()).replace(
+        /<script\b[^>]*>[\s\S]*?<\/script>/gi,
+        "",
+      );
+      expect(html).toContain(projectTitle);
+      // Cards well outside the current week must be present before client queries.
+      expect(html).toMatch(/<article\b[^>]*draggable/);
+      expect(html).toContain("QA-074");
+      expect(html).not.toContain("QA-099");
       const cards = page.locator("article[draggable]");
       await expect(cards).toHaveCount(74, { timeout: 25000 });
+      await expect(page.locator("main .app-card").first()).toHaveCSS(
+        "animation-name",
+        "none",
+      );
       const ready = Date.now() - before;
       await expect(
         page.getByRole("button", { name: "Completed tasks · 16" }),
@@ -213,8 +223,18 @@ test("100 tasks stay consistent across board, history, reports and viewports", a
        from profiles p cross join generate_series(1,100) as n where p.id=$2`,
       [dashboardProjects[0], owner],
     );
-    await page.goto("/dashboard");
+    const dashboard = await page.goto("/dashboard");
+    expect(dashboard?.ok()).toBe(true);
+    const rendered = (await dashboard!.text()).replace(
+      /<script\b[^>]*>[\s\S]*?<\/script>/gi,
+      "",
+    );
+    expect(rendered).toContain("Scroll QA ");
     const today = page.getByRole("region", { name: "Today's tasks" });
+    await expect(page.locator("main .app-card").first()).toHaveCSS(
+      "animation-name",
+      "none",
+    );
     await expect(today.getByText(/^Scroll QA \d+$/)).toHaveCount(100);
     const projects = page.getByRole("region", { name: "Project summaries" });
     for (const [width, height] of [

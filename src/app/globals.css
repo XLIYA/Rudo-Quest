@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./fonts.css";
 
 /* Use outline glyphs: color-font rendering is not consistent across mobile engines. */
 @font-face {
@@ -570,6 +571,9 @@ select:focus-visible,
 }
 
 @layer components {
+  .heatmap-day {
+    @apply aspect-square min-h-2 w-full rounded-[3px] hover:outline-2 hover:outline-brand focus-visible:outline-2 focus-visible:outline-brand sm:min-h-3;
+  }
   /* Anchor the day label to the opposite edge of the chart to avoid clipping. */
   .heatmap-day:is(:hover, :focus-visible)::after {
     content: attr(aria-label);
@@ -764,7 +768,7 @@ select:focus-visible,
   }
 }
 
-/* Reward emphasis stays static after a short entrance; no perpetual paint loop. */
+/* Keep server-rendered cards visible on the first paint. */
 [data-reward="true"] {
   border-color: var(--brand);
   box-shadow:
@@ -772,9 +776,6 @@ select:focus-visible,
     var(--shadow-surface);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .app-card {
-    animation: app-reveal var(--motion-base) ease-out both;
-  }
   button:active:not(:disabled) {
     scale: 0.98;
   }

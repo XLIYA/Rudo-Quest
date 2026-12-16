@@ -180,24 +180,35 @@ export function toTaskDto(
 }
 
 /**
- * Purpose: Read tasks visible in a week for the current user.
- * Inputs: User ID and ISO week date bounds.
+ * Purpose: Read visible tasks for a calendar range or an entire project board.
+ * Inputs: User ID and ISO date bounds or an explicit project scope.
  * Output: Task DTOs.
  * Side effects: Reads task, profile, and project rows.
  */
-export async function listWeekTasks(input: {
-  userId: string;
-  from?: string;
-  to: string;
-  projectId?: string;
-  personalOnly?: boolean;
-  includeOverdueBefore?: Date;
-  incompleteOnly?: boolean;
-  includeOpenOutsideWeek?: boolean;
-  includeDoneOutsideWeek?: boolean;
-  includeSubtasks?: boolean;
-  assignedOnly?: boolean;
-}): Promise<TaskDto[]> {
+export async function listWeekTasks(
+  input: {
+    userId: string;
+    from?: string;
+    personalOnly?: boolean;
+    includeOverdueBefore?: Date;
+    incompleteOnly?: boolean;
+    includeSubtasks?: boolean;
+    assignedOnly?: boolean;
+  } & (
+    | {
+        to: string;
+        projectId?: never;
+        includeOpenOutsideWeek?: boolean;
+        includeDoneOutsideWeek?: false;
+      }
+    | {
+        to?: never;
+        projectId: string;
+        includeOpenOutsideWeek: true;
+        includeDoneOutsideWeek: true;
+      }
+  ),
+): Promise<TaskDto[]> {
   const db = getDb();
   const creator = alias(profiles, "creator_profiles");
   const assignee = alias(profiles, "assignee_profiles");
@@ -258,23 +269,24 @@ export async function listWeekTasks(input: {
     )
     .where(
       and(
-        or(
-          and(
-            input.from ? gte(tasks.scheduledDate, input.from) : undefined,
-            lte(tasks.scheduledDate, input.to),
-          ),
-          input.includeOverdueBefore
-            ? and(
-                lt(tasks.deadlineAt, input.includeOverdueBefore),
-                ne(tasks.status, "DONE"),
-              )
-            : undefined,
-          input.includeOpenOutsideWeek ? ne(tasks.status, "DONE") : undefined,
-          input.includeDoneOutsideWeek ? eq(tasks.status, "DONE") : undefined,
-        ),
+        input.includeDoneOutsideWeek
+          ? undefined
+          : or(
+              and(
+                input.from ? gte(tasks.scheduledDate, input.from) : undefined,
+                lte(tasks.scheduledDate, input.to),
+              ),
+              input.includeOverdueBefore
+                ? and(
+                    lt(tasks.deadlineAt, input.includeOverdueBefore),
+                    ne(tasks.status, "DONE"),
+                  )
+                : undefined,
+              input.includeOpenOutsideWeek ? ne(tasks.status, "DONE") : undefined,
+            ),
         input.incompleteOnly ? ne(tasks.status, "DONE") : undefined,
         input.assignedOnly ? assignedTo(input.userId) : undefined,
-        input.projectId ? eq(tasks.projectId, input.projectId) : undefined,
+        input.projectId !== undefined ? eq(tasks.projectId, input.projectId) : undefined,
         input.personalOnly ? isNull(tasks.projectId) : undefined,
         input.includeSubtasks ? undefined : isNull(tasks.parentTaskId),
         isNull(tasks.archivedAt),

@@ -1,6 +1,7 @@
 import { DashboardScreen } from "@/features/dashboard/dashboard-screen";
 
-import { shellUser, shellProfile } from "@/server/auth/shell-data";
+import { shellUser } from "@/server/auth/shell-data";
+import { getProfileTimeZone } from "@/server/services/profile-service";
 import { getDashboard } from "@/server/services/dashboard-service";
 import { getDateInTimeZone, getMondayWeekStart } from "@/lib/utils/dates";
 import { addDays, format, parseISO } from "date-fns";
@@ -17,7 +18,7 @@ export default async function DashboardPage() {
 
 async function loadDashboard() {
   const user = await shellUser();
-  const { timeZone } = await shellProfile(user.id);
+  const timeZone = await getProfileTimeZone(user.id);
   const from = getMondayWeekStart(parseISO(getDateInTimeZone(new Date(), timeZone)));
   const to = format(addDays(parseISO(from), 6), "yyyy-MM-dd");
   const data = await getDashboard(user.id, from, to, undefined, timeZone);

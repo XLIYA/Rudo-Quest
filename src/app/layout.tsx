@@ -1,25 +1,11 @@
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import type { Metadata, Viewport } from "next";
-import { JetBrains_Mono, Vazirmatn } from "next/font/google";
+import { criticalFonts } from "@/lib/critical-fonts";
 import { headers } from "next/headers";
 import type { ReactNode } from "react";
 import { Providers } from "@/components/shared/providers";
 import "./globals.css";
-
-const jetBrainsMono = JetBrains_Mono({
-  subsets: ["latin"],
-  variable: "--font-jetbrains-mono",
-  display: "swap",
-  fallback: ["monospace"],
-});
-
-const vazirmatn = Vazirmatn({
-  subsets: ["arabic"],
-  variable: "--font-vazirmatn",
-  display: "swap",
-  fallback: ["sans-serif"],
-});
 
 export const metadata: Metadata = {
   applicationName: "Rudo Quest",
@@ -70,7 +56,7 @@ export const viewport: Viewport = {
 };
 
 /**
- * Purpose: Define the global document, local font variables, and application providers.
+ * Purpose: Define the global document, critical font preloads, and application providers.
  * Inputs: Current App Router content.
  * Output: Root HTML document tree.
  * Side effects: Reads the request nonce and mounts theme, query, PWA, and Vercel telemetry providers.
@@ -80,12 +66,19 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const enableVercelTelemetry = process.env.VERCEL === "1";
 
   return (
-    <html
-      lang="en"
-      suppressHydrationWarning
-      dir="ltr"
-      className={`${jetBrainsMono.variable} ${vazirmatn.variable} h-full antialiased`}
-    >
+    <html lang="en" suppressHydrationWarning dir="ltr" className="h-full antialiased">
+      <head>
+        {criticalFonts.map((href) => (
+          <link
+            key={href}
+            rel="preload"
+            href={href}
+            as="font"
+            type="font/woff2"
+            crossOrigin="anonymous"
+          />
+        ))}
+      </head>
       <body>
         <Providers nonce={nonce}>{children}</Providers>
         {enableVercelTelemetry ? (

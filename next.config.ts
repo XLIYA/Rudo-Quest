@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 import withSerwistInit from "@serwist/next";
 import { withSentryConfig } from "@sentry/nextjs";
+import { criticalFonts } from "./src/lib/critical-fonts";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
@@ -30,6 +31,10 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     return [
+      {
+        source: "/fonts/:name-v1.woff2",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
       {
         source: "/(.*)",
         headers: [
@@ -77,9 +82,8 @@ const withSerwist = withSerwistInit({
       url: "/offline",
       revision: process.env.VERCEL_GIT_COMMIT_SHA || String(Date.now()),
     },
-    // Public fonts are not included in the generated precache manifest. Cache
-    // the display font during installation, even before the first controlled visit.
-    { url: "/fonts/bitcount-mono-v1.woff2", revision: "bitcount-mono-v1" },
+    // The URL already includes the revision. Reuse the browser's first download.
+    ...criticalFonts.map((url) => ({ url, revision: null })),
   ],
 });
 

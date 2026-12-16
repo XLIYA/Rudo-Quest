@@ -40,7 +40,7 @@ export const ActivityHeatmap = memo(function ActivityHeatmap({
           role="img"
           tabIndex={0}
           aria-label={day.label}
-          className={`heatmap-day aspect-square min-h-2 w-full rounded-[3px] hover:outline-2 hover:outline-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand sm:min-h-3 ${index % 7 < 4 ? "after:bottom-0" : "after:top-0"} ${fitHeight ? "lg:aspect-auto lg:min-h-0" : ""}`}
+          className={`heatmap-day ${index % 7 < 4 ? "after:bottom-0" : "after:top-0"} ${fitHeight ? "lg:aspect-auto lg:min-h-0" : ""}`}
           style={{ background: heatmapColor(day.count) }}
         />
       ))}
@@ -66,13 +66,14 @@ function heatmapLabel(date: string, count: number): string {
  * Side effects: None.
  */
 function heatmapColor(count: number): string {
-  const colors = [
-    "var(--surface-muted)",
-    "var(--brand-soft)",
-    "color-mix(in srgb, var(--brand) 28%, var(--surface))",
-    "color-mix(in srgb, var(--brand) 48%, var(--surface))",
-    "color-mix(in srgb, var(--brand) 72%, var(--surface))",
-    "var(--brand)",
-  ];
   return colors[Math.min(count, colors.length - 1)] ?? "var(--surface-muted)";
 }
+
+const colors = [
+  "var(--surface-muted)",
+  "var(--brand-soft)",
+  "color-mix(in srgb, var(--brand) 28%, var(--surface))",
+  "color-mix(in srgb, var(--brand) 48%, var(--surface))",
+  "color-mix(in srgb, var(--brand) 72%, var(--surface))",
+  "var(--brand)",
+];

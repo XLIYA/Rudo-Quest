@@ -1,7 +1,7 @@
 import { AppError } from "@/lib/api/errors";
 import { createSupabaseAdminClient } from "@/lib/auth/supabase";
 import { getServerEnv, getSupabaseAdminKey } from "@/lib/env/server";
-import sharp, { type Metadata } from "sharp";
+import type { Metadata } from "sharp";
 
 const bucketName = "profile-assets";
 const signedUrlTtlSeconds = 60 * 60;
@@ -95,6 +95,8 @@ export async function assertProfileAssetBytes(
   }
   let metadata: Metadata;
   try {
+    // Profile and task reads only sign URLs. Load the native decoder on upload.
+    const { default: sharp } = await import("sharp");
     metadata = await sharp(buffer).metadata();
   } catch {
     throw new AppError("BAD_REQUEST", 400, "Uploaded asset is not a valid image.");

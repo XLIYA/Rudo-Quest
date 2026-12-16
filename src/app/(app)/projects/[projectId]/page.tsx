@@ -2,7 +2,7 @@ import { ProjectDetailScreen } from "@/features/projects/project-detail-screen";
 import { uuidSchema } from "@/lib/validation/common";
 import { shellUser } from "@/server/auth/shell-data";
 import { getProject } from "@/server/services/project-service";
-import { getWeekTasks } from "@/server/services/task-service";
+import { getProjectBoardTasks } from "@/server/services/task-service";
 import { getDateInTimeZone, getMondayWeekStart } from "@/lib/utils/dates";
 import { parseISO } from "date-fns";
 
@@ -25,12 +25,14 @@ export default async function ProjectDetailPage({
 
 async function loadBoard(projectId: string) {
   const user = await shellUser();
-  const initial = await getProject(user.id, projectId, {
-    includeMemberPreview: false,
-  });
+  // Both reads check membership. Only the client cache key depends on the
+  // project's time zone, so there is no need to serialize the two queries.
+  const [initial, tasks] = await Promise.all([
+    getProject(user.id, projectId, { includeMemberPreview: false }),
+    getProjectBoardTasks(user.id, projectId).catch(() => undefined),
+  ]);
   const now = Date.now();
   const date = getDateInTimeZone(new Date(now), initial.timeZone);
   const weekStart = getMondayWeekStart(parseISO(date));
-  const tasks = await getWeekTasks(user.id, weekStart, initial.id).catch(() => undefined);
   return { initial, board: tasks && { weekStart, tasks, now } };
 }

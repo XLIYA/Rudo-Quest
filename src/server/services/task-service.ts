@@ -74,15 +74,28 @@ export async function getWeekTasks(
   weekStart: string,
   projectId?: string,
 ): Promise<TaskDto[]> {
+  if (projectId) return getProjectBoardTasks(userId, projectId);
   const dates = getWeekDates(weekStart);
   return listWeekTasks({
     userId,
     from: dates[0] ?? weekStart,
     to: dates[6] ?? weekStart,
+    personalOnly: true,
+  });
+}
+
+/**
+ * Purpose: Read a whole project board independently of calendar boundaries.
+ * Inputs: Verified viewer ID and project ID.
+ * Output: Visible board tasks including completion history.
+ * Side effects: Queries tasks scoped to the viewer's project membership.
+ */
+export function getProjectBoardTasks(userId: string, projectId: string) {
+  return listWeekTasks({
+    userId,
     projectId,
-    personalOnly: !projectId,
-    includeOpenOutsideWeek: Boolean(projectId),
-    includeDoneOutsideWeek: Boolean(projectId),
+    includeOpenOutsideWeek: true,
+    includeDoneOutsideWeek: true,
   });
 }
 

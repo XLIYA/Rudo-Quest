@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/nextjs";
+import { cache } from "react";
 import { AppError } from "@/lib/api/errors";
 import { createSupabaseAdminClient } from "@/lib/auth/supabase";
 import { getServerEnv, getSupabaseAdminKey } from "@/lib/env/server";
@@ -102,6 +103,21 @@ export async function ensureProfileForAuthUser(input: {
   });
 }
 
+// Share only within a server render. Calendar queries can start while private
+// avatar and banner URLs are still being signed for the account menu.
+const readProfile = cache(async (userId: string) => {
+  const profile = await findProfileById(userId);
+  if (!profile) throw new AppError("NOT_FOUND", 404, "Profile not found.");
+  return profile;
+});
+
+/** Purpose: Resolve calendar boundaries independently of profile assets.
+ * Inputs: Verified viewer ID. Output: Stored time zone. Side effects: Reads the profile.
+ */
+export async function getProfileTimeZone(userId: string) {
+  return (await readProfile(userId)).timeZone;
+}
+
 /**
  * Purpose: Read the current user's application profile.
  * Inputs: User ID.
@@ -110,9 +126,7 @@ export async function ensureProfileForAuthUser(input: {
  * Failure behavior: Throws NOT_FOUND when profile bootstrap failed.
  */
 export async function getMyProfile(userId: string) {
-  const profile = await findProfileById(userId);
-  if (!profile) throw new AppError("NOT_FOUND", 404, "Profile not found.");
-  return serializeProfile(profile);
+  return serializeProfile(await readProfile(userId));
 }
 
 /**

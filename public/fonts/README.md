@@ -1,4 +1,14 @@
-# Display font
+# Application fonts
+
+The versioned [JetBrains Mono](https://github.com/google/fonts/tree/main/ofl/jetbrainsmono)
+and [Vazirmatn](https://github.com/google/fonts/tree/main/ofl/vazirmatn) WOFF2
+subsets are the unmodified Google Fonts files previously bundled by Next.js.
+Their SIL Open Font Licenses are in `jetbrainsmono-OFL.txt` and `vazirmatn-OFL.txt`.
+The original weight and Unicode ranges are in `src/app/fonts.css`.
+When replacing a file, bump its URL in the CSS and update `src/lib/critical-fonts.ts`
+if the subset is preloaded. This keeps the offline cache in sync.
+
+## Display font
 
 `bitcount-mono-v1.woff2` is the monochrome **Bitcount** font from
 [Google Fonts](https://github.com/google/fonts/tree/main/ofl/bitcount), licensed
