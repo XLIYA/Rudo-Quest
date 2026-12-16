@@ -338,10 +338,7 @@ function CreateProjectDialog({
             />
             <ProjectIconPicker value={iconKey} onChange={setIconKey} />
             <ProjectColorPicker value={colorKey} onChange={setColorKey} />
-            <AppTimeZoneInput
-              value={effectiveTimeZone}
-              onChange={(event) => setTimeZone(event.currentTarget.value)}
-            />
+            <AppTimeZoneInput value={effectiveTimeZone} onValueChange={setTimeZone} />
             <AppButton
               disabled={!online || title.trim().length < 2}
               onClick={() => setStep(2)}

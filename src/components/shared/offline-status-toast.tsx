@@ -33,7 +33,7 @@ export function OfflineStatusToast() {
   }, [online, queryClient]);
   if (online) return null;
   return (
-    <div className="fixed inset-x-4 top-4 z-50 flex items-center gap-2 rounded-md border border-warning bg-surface px-3 py-2 text-sm font-semibold text-warning shadow-[var(--shadow-raised)] md:left-auto md:w-fit">
+    <div className="fixed inset-x-4 top-[calc(var(--shell-header-height)+0.5rem)] md:top-[calc(var(--safe-top)+4.75rem)] z-50 flex items-center gap-2 rounded-md border border-warning bg-surface px-3 py-2 text-sm font-semibold text-warning shadow-[var(--shadow-raised)] md:left-auto md:w-fit">
       <WifiOff className="size-4" />
       <span>
         Offline. Changes are disabled.

@@ -66,7 +66,7 @@ export function NotificationPreview({
     <section
       id="notification-preview"
       aria-label="Notification preview"
-      className="app-enter fixed start-[calc(0.5rem+env(safe-area-inset-left))] end-[calc(0.5rem+env(safe-area-inset-right))] top-[calc(3.75rem+env(safe-area-inset-top))] z-[60] mx-auto flex max-h-[min(34rem,calc(100dvh-4.25rem-env(safe-area-inset-top)-env(safe-area-inset-bottom)))] w-auto max-w-[26rem] flex-col overflow-x-hidden overflow-y-hidden rounded-xl border-2 border-border bg-surface shadow-[var(--shadow-overlay)] md:absolute md:start-auto md:end-0 md:top-full md:mx-0 md:mt-2 md:max-h-[min(34rem,calc(100dvh-7rem-env(safe-area-inset-top)-env(safe-area-inset-bottom)))] md:w-[26rem]"
+      className="app-enter fixed start-[calc(0.5rem+env(safe-area-inset-left))] end-[calc(0.5rem+env(safe-area-inset-right))] top-[calc(var(--shell-header-height)+0.5rem)] z-[60] mx-auto flex max-h-[min(34rem,calc(100dvh-var(--shell-header-height)-var(--safe-bottom)-1rem))] w-auto max-w-[26rem] flex-col overflow-x-hidden overflow-y-hidden rounded-xl border-2 border-border bg-surface shadow-[var(--shadow-overlay)] md:absolute md:start-auto md:end-0 md:top-full md:mx-0 md:mt-2 md:max-h-[min(34rem,calc(100dvh-7rem-env(safe-area-inset-top)-env(safe-area-inset-bottom)))] md:w-[26rem]"
     >
       <header className="flex shrink-0 items-center justify-between gap-3 border-b-2 border-border px-3 py-2.5 sm:px-4 sm:py-3">
         <div>

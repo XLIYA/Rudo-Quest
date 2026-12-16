@@ -1,4 +1,5 @@
 import { AppError } from "@/lib/api/errors";
+import { defaultReminderTime } from "@/lib/reminder-time";
 import { getServerEnv } from "@/lib/env/server";
 import { timingSafeStringEqual } from "@/server/security/timing-safe";
 import {
@@ -13,8 +14,6 @@ import {
 } from "@/server/repositories/notification-repository";
 import { cleanupExpiredProfileAssetUploads } from "@/server/jobs/profile-upload-cleanup";
 import { cleanupExpiredTaskAttachmentUploads } from "@/server/jobs/task-attachment-upload-cleanup";
-
-const defaultReminderTime = "09:00";
 
 /**
  * Purpose: Verify scheduled-job bearer authorization.

@@ -15,7 +15,6 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
-  Plus,
   Settings2,
   Sun,
   User,
@@ -29,6 +28,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useTheme } from "next-themes";
 import { OfflineStatusToast } from "@/components/shared/offline-status-toast";
+import { MobileAddTask } from "@/components/shared/mobile-add-task";
 import { LinkPendingIndicator } from "@/components/shared/link-pending-indicator";
 import { BidiText } from "@/components/shared/bidi-text";
 import { AppToast } from "@/components/ui/app-toast";
@@ -119,8 +119,7 @@ export function AppShell({
     () => (sidebarExpanded ? groupAssignedTasks(assignedTasks.data ?? []) : []),
     [assignedTasks.data, sidebarExpanded],
   );
-  const showQuickAdd =
-    pathname.startsWith("/dashboard") || pathname.startsWith("/weekly");
+  const showQuickAdd = pathname === "/dashboard" || pathname === "/projects";
   const lockContentScroll = pathname.startsWith("/dashboard");
 
   const signOut = useMutation({
@@ -297,14 +296,14 @@ export function AppShell({
     <div
       data-shell-hydrated={hydrated ? "true" : undefined}
       className={cn(
-        "grid h-dvh min-h-0 min-w-0 grid-rows-[calc(3.25rem+env(safe-area-inset-top))_minmax(0,1fr)] overflow-clip bg-background text-text-primary md:grid-rows-[4.25rem_minmax(0,1fr)] md:transition-[grid-template-columns] md:duration-300 md:ease-out",
+        "app-shell grid h-dvh min-h-0 min-w-0 grid-rows-[var(--shell-header-height)_minmax(0,1fr)_var(--shell-nav-height)] overflow-clip bg-background text-text-primary max-md:fixed max-md:inset-0 md:grid-rows-[calc(4.25rem+var(--safe-top))_minmax(0,1fr)] md:ps-[env(safe-area-inset-left)] md:pe-[env(safe-area-inset-right)] md:pb-[var(--safe-bottom)] md:transition-[grid-template-columns] md:duration-300 md:ease-out",
         collapsed
           ? "md:grid-cols-[4.5rem_minmax(0,1fr)]"
           : "md:grid-cols-[21rem_minmax(0,1fr)]",
       )}
     >
       <OfflineStatusToast />
-      <header className="relative z-[35] col-span-full flex min-w-0 items-center justify-between gap-3 border-b-2 border-border bg-surface ps-[calc(0.75rem+env(safe-area-inset-left))] pe-[calc(0.75rem+env(safe-area-inset-right))] pt-[env(safe-area-inset-top)] sm:ps-5 sm:pe-5">
+      <header className="relative z-[35] col-span-full flex min-w-0 items-center justify-between gap-3 border-b-2 border-border bg-surface ps-[calc(0.75rem+env(safe-area-inset-left))] pe-[calc(0.75rem+env(safe-area-inset-right))] pt-[var(--safe-top)] md:px-5">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <AppIconButton
             label={mobileSidebarOpen ? "Close task sidebar" : "Open task sidebar"}
@@ -486,7 +485,7 @@ export function AppShell({
         className={cn(
           "min-h-0 flex-col border-e-2 border-border bg-surface p-3 md:flex md:h-full md:overflow-hidden",
           mobileSidebarOpen
-            ? "fixed inset-y-0 start-0 z-[32] flex w-[min(21rem,88vw)] overflow-y-auto ps-[calc(0.75rem+env(safe-area-inset-left))] pe-[calc(0.75rem+env(safe-area-inset-right))] pt-[calc(3.25rem+env(safe-area-inset-top)+0.75rem)] pb-[calc(4.75rem+env(safe-area-inset-bottom)+0.75rem)] shadow-[var(--shadow-overlay)] md:static md:inset-auto md:w-auto md:ps-3 md:pe-3 md:pt-3 md:pb-3 md:shadow-none"
+            ? "fixed inset-y-0 start-0 z-[32] flex w-[min(21rem,88vw)] overflow-y-auto ps-[calc(0.75rem+env(safe-area-inset-left))] pe-[calc(0.75rem+env(safe-area-inset-right))] pt-[calc(var(--shell-header-height)+0.75rem)] pb-[calc(var(--safe-bottom)+0.75rem)] shadow-[var(--shadow-overlay)] md:static md:inset-auto md:w-auto md:ps-3 md:pe-3 md:pt-3 md:pb-3 md:shadow-none"
             : "hidden",
           collapsed && !mobileSidebarOpen ? "md:w-[4.5rem]" : "md:w-[21rem]",
         )}
@@ -617,58 +616,53 @@ export function AppShell({
       <div
         data-app-content
         className={cn(
-          "h-full min-h-0 min-w-0 pb-[calc(4.75rem+env(safe-area-inset-bottom))] ps-[env(safe-area-inset-left)] pe-[env(safe-area-inset-right)] md:pb-0 md:ps-0 md:pe-0",
+          "h-full min-h-0 min-w-0 ps-[env(safe-area-inset-left)] pe-[env(safe-area-inset-right)] md:pb-0 md:ps-0 md:pe-0",
           lockContentScroll
             ? "overflow-y-auto lg:overflow-hidden"
             : "overflow-y-auto [scrollbar-gutter:stable]",
         )}
       >
         {children}
-        <div className="fixed inset-x-0 bottom-0 z-20 flex items-center border-t-2 border-border bg-surface pb-[env(safe-area-inset-bottom)] ps-[calc(0.25rem+env(safe-area-inset-left))] pe-[calc(0.25rem+env(safe-area-inset-right))] md:hidden">
-          <nav className="grid min-w-0 flex-1 grid-cols-3" aria-label="Mobile primary">
-            {navItems.map((item) => {
-              const active = pathname.startsWith(item.href);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href as Route}
-                  onClick={() => setMobileSidebarOpen(false)}
-                  aria-current={active ? "page" : undefined}
-                  className={cn(
-                    "relative flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 rounded-md px-0 text-[10px] font-semibold text-text-secondary transition-colors hover:text-text-primary focus-visible:outline-2 focus-visible:outline-brand",
-                    active ? "text-brand" : null,
-                  )}
-                >
-                  <span
-                    data-nav-icon
-                    className={cn(
-                      "relative flex h-8 w-12 items-center justify-center rounded-full transition-colors duration-200",
-                      active ? "bg-brand-soft text-brand" : "text-text-secondary",
-                    )}
-                  >
-                    <item.icon
-                      className="size-[19px]"
-                      strokeWidth={active ? 2.2 : 1.7}
-                      aria-hidden="true"
-                    />
-                  </span>
-                  <span className="block max-w-full truncate text-center text-[10px] leading-3">
-                    {item.mobileLabel}
-                  </span>
-                  <LinkPendingIndicator />
-                </Link>
-              );
-            })}
-          </nav>
-          {showQuickAdd && (
-            <AppButton asChild className="mx-2 size-11 shrink-0 p-0">
-              <Link href="/weekly?quickAdd=1" aria-label="Add task">
-                <Plus className="size-5" aria-hidden="true" />
-              </Link>
-            </AppButton>
-          )}
-        </div>
+        {showQuickAdd && <MobileAddTask href="/weekly?quickAdd=1" />}
       </div>
+      <nav
+        className="relative z-20 grid min-w-0 grid-cols-3 border-t-2 border-border bg-surface pb-[var(--safe-bottom)] ps-[calc(0.25rem+env(safe-area-inset-left))] pe-[calc(0.25rem+env(safe-area-inset-right))] md:hidden"
+        aria-label="Mobile primary"
+      >
+        {navItems.map((item) => {
+          const active = pathname.startsWith(item.href);
+          return (
+            <Link
+              key={item.href}
+              href={item.href as Route}
+              onClick={() => setMobileSidebarOpen(false)}
+              aria-current={active ? "page" : undefined}
+              className={cn(
+                "relative flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-md px-0 text-[10px] font-semibold text-text-secondary transition-colors hover:text-text-primary focus-visible:outline-2 focus-visible:outline-brand",
+                active ? "text-brand" : null,
+              )}
+            >
+              <span
+                data-nav-icon
+                className={cn(
+                  "relative flex h-6 w-11 items-center justify-center rounded-full transition-colors duration-200",
+                  active ? "bg-brand-soft text-brand" : "text-text-secondary",
+                )}
+              >
+                <item.icon
+                  className="size-[19px]"
+                  strokeWidth={active ? 2.2 : 1.7}
+                  aria-hidden="true"
+                />
+              </span>
+              <span className="block max-w-full truncate text-center text-[10px] leading-3">
+                {item.mobileLabel}
+              </span>
+              <LinkPendingIndicator />
+            </Link>
+          );
+        })}
+      </nav>
     </div>
   );
 }

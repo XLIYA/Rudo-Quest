@@ -11,8 +11,7 @@ import { queryKeys } from "@/lib/api/query-keys";
 import { AppButton } from "@/components/ui/app-button";
 import { AppCheckbox } from "@/components/ui/app-checkbox";
 import { AppEmptyState } from "@/components/ui/app-empty-state";
-import { AppInput } from "@/components/ui/app-input";
-import { AppTimeZoneInput } from "@/components/ui/app-time-zone-input";
+import { ScheduleFields } from "./schedule-fields";
 import { AppSelect } from "@/components/ui/app-select";
 import { AppSkeleton } from "@/components/ui/app-skeleton";
 import { PageHeader } from "@/components/shared/page-header";
@@ -79,11 +78,15 @@ export function SettingsScreen() {
   });
 
   useEffect(() => {
-    if (profile.data) {
-      setTheme(profile.data.themePreference);
-      void getPushBrowserState().then(setPush);
-    }
-  }, [profile.data, setTheme]);
+    if (!profile.data?.id) return;
+    let active = true;
+    void getPushBrowserState().then((state) => {
+      if (active) setPush(state);
+    });
+    return () => {
+      active = false;
+    };
+  }, [profile.data?.id]);
   if (profile.isLoading)
     return (
       <main className="mx-auto max-w-4xl p-5 md:p-8">
@@ -100,7 +103,7 @@ export function SettingsScreen() {
       </main>
     );
   const current = profile.data;
-  const draftKey = `${current.id}:${current.themePreference}:${current.timeZone}:${current.dailyReminderTime ?? ""}:${current.quietHoursStart}:${current.quietHoursEnd}`;
+  const draftKey = `${current.id}:${current.timeZone}:${current.dailyReminderTime ?? ""}:${current.quietHoursStart}:${current.quietHoursEnd}`;
   const draft =
     draftState?.key === draftKey
       ? draftState.value
@@ -119,13 +122,13 @@ export function SettingsScreen() {
   const updateDraft = (values: Partial<SettingsDraft>) =>
     setDraftState({ key: draftKey, value: { ...draft, ...values } });
   return (
-    <main className="mx-auto grid max-w-4xl gap-5 p-5 md:p-8">
+    <main className="mx-auto grid min-w-0 max-w-4xl grid-cols-1 gap-4 p-3 min-[365px]:p-5 md:p-8">
       <PageHeader
         title="Settings"
         description="Control how Rudo Quest behaves on this account and device."
       />
-      <fieldset disabled={!online} className="grid gap-5">
-        <section className="grid gap-4 rounded-lg border border-border bg-surface p-5">
+      <fieldset disabled={!online} className="grid min-w-0 grid-cols-1 gap-5">
+        <section className="app-card grid min-w-0 grid-cols-1 gap-4 p-4 sm:p-5">
           <h2 className="text-lg font-semibold">Appearance</h2>
           <AppSelect
             label="Theme"
@@ -140,54 +143,42 @@ export function SettingsScreen() {
             ]}
           />
         </section>
-        <section className="grid gap-4 rounded-lg border border-border bg-surface p-5">
+        <section className="app-card grid min-w-0 grid-cols-1 gap-4 p-4 sm:p-5">
           <h2 className="text-lg font-semibold">Time and reminders</h2>
-          <div className="grid gap-4 md:grid-cols-2">
-            <AppTimeZoneInput
-              value={draft.timeZone}
-              onChange={(event) => updateDraft({ timeZone: event.currentTarget.value })}
-            />
-            <AppInput
-              label="Daily reminder time"
-              type="time"
-              value={draft.dailyReminderTime ?? ""}
-              onChange={(event) =>
-                updateDraft({ dailyReminderTime: event.currentTarget.value || null })
-              }
-            />
-            <AppInput
-              label="Quiet hours start"
-              type="time"
-              value={draft.quietHoursStart}
-              onChange={(event) =>
-                updateDraft({ quietHoursStart: event.currentTarget.value })
-              }
-            />
-            <AppInput
-              label="Quiet hours end"
-              type="time"
-              value={draft.quietHoursEnd}
-              onChange={(event) =>
-                updateDraft({ quietHoursEnd: event.currentTarget.value })
-              }
+          <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
+            <ScheduleFields
+              value={draft}
+              onChange={updateDraft}
+              disabled={!online || preferences.isPending}
             />
           </div>
+          <AppCheckbox
+            label="Daily reminders"
+            checked={current.dailyReminderEnabled}
+            onCheckedChange={(checked) =>
+              preferences.mutate({ dailyReminderEnabled: checked === true })
+            }
+            disabled={!online || !current.notificationsEnabled || preferences.isPending}
+          />
           <AppButton
             className="w-fit"
             onClick={() =>
-              preferences.mutate({
-                timeZone: draft.timeZone,
-                dailyReminderTime: draft.dailyReminderTime || null,
-                quietHoursStart: draft.quietHoursStart,
-                quietHoursEnd: draft.quietHoursEnd,
-              })
+              preferences.mutate(
+                {
+                  timeZone: draft.timeZone,
+                  dailyReminderTime: draft.dailyReminderTime || null,
+                  quietHoursStart: draft.quietHoursStart,
+                  quietHoursEnd: draft.quietHoursEnd,
+                },
+                { onSuccess: () => AppToast("Schedule saved.", "success") },
+              )
             }
             disabled={preferences.isPending}
           >
             Save schedule
           </AppButton>
         </section>
-        <section className="grid gap-4 rounded-lg border border-border bg-surface p-5">
+        <section className="app-card grid min-w-0 grid-cols-1 gap-4 p-4 sm:p-5">
           <h2 className="text-lg font-semibold">Notifications and push</h2>
           <p className="text-sm text-text-secondary">
             {!push.supported
@@ -256,11 +247,11 @@ export function SettingsScreen() {
             />
           </div>
         </section>
-        <section className="grid gap-4 rounded-lg border border-border bg-surface p-5">
+        <section className="app-card grid min-w-0 grid-cols-1 gap-4 p-4 sm:p-5">
           <h2 className="text-lg font-semibold">App installation</h2>
           <PwaInstallControl />
         </section>
-        <section className="grid gap-4 rounded-lg border border-border bg-surface p-5">
+        <section className="app-card grid min-w-0 grid-cols-1 gap-4 p-4 sm:p-5">
           <h2 className="text-lg font-semibold">Account and security</h2>
           <p className="text-sm text-text-secondary">{current.email}</p>
           <AppButton
@@ -272,7 +263,7 @@ export function SettingsScreen() {
             Send password reset email
           </AppButton>
         </section>
-        <section className="grid gap-4 rounded-lg border border-border bg-surface p-5">
+        <section className="app-card grid min-w-0 grid-cols-1 gap-4 p-4 sm:p-5">
           <h2 className="text-lg font-semibold">GitHub App</h2>
           <p className="text-sm text-text-secondary">
             GitHub installations and repository connections are scoped to projects and

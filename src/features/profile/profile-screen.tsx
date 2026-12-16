@@ -23,8 +23,7 @@ import { AppInput } from "@/components/ui/app-input";
 import { AppPagination } from "@/components/ui/app-pagination";
 import { AppSelect } from "@/components/ui/app-select";
 import { AppSkeleton } from "@/components/ui/app-skeleton";
-import { AppTimePicker } from "@/components/ui/app-time-picker";
-import { AppTimeZoneInput } from "@/components/ui/app-time-zone-input";
+import { ScheduleFields } from "./schedule-fields";
 import { AppToast } from "@/components/ui/app-toast";
 import { useOnline } from "@/hooks/use-online";
 import { apiGet, apiMutation, normalizeApiClientError } from "@/lib/api/client";
@@ -119,10 +118,15 @@ export function ProfileScreen() {
   const [pushPending, setPushPending] = useState(false);
 
   useEffect(() => {
-    if (!profile.data) return;
-    setTheme(profile.data.themePreference);
-    void getPushBrowserState().then(setPushState);
-  }, [profile.data, setTheme]);
+    if (!profile.data?.id) return;
+    let active = true;
+    void getPushBrowserState().then((state) => {
+      if (active) setPushState(state);
+    });
+    return () => {
+      active = false;
+    };
+  }, [profile.data?.id]);
 
   const updateProfile = useMutation({
     mutationFn: (values: Pick<Profile, "displayName" | "handle">) =>
@@ -372,30 +376,10 @@ export function ProfileScreen() {
                 { value: "dark", label: "Dark" },
               ]}
             />
-            <AppTimeZoneInput
-              value={draft.timeZone}
-              onChange={(event) => updateDraft({ timeZone: event.currentTarget.value })}
-            />
-            <AppTimePicker
-              label="Daily reminder"
-              value={draft.dailyReminderTime}
-              onValueChange={(value) => updateDraft({ dailyReminderTime: value })}
-              allowEmpty
-              emptyLabel="No reminder"
-            />
-            <AppTimePicker
-              label="Quiet hours start"
-              value={draft.quietHoursStart}
-              onValueChange={(value) =>
-                value ? updateDraft({ quietHoursStart: value }) : undefined
-              }
-            />
-            <AppTimePicker
-              label="Quiet hours end"
-              value={draft.quietHoursEnd}
-              onValueChange={(value) =>
-                value ? updateDraft({ quietHoursEnd: value }) : undefined
-              }
+            <ScheduleFields
+              value={draft}
+              onChange={updateDraft}
+              disabled={!online || updatePreferences.isPending}
             />
           </div>
           <AppButton

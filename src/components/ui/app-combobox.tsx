@@ -1,7 +1,7 @@
 "use client";
 
 import { Search } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { AppInput } from "./app-input";
 
 export type AppComboboxProps = {
@@ -11,6 +11,9 @@ export type AppComboboxProps = {
   options?: { value: string; label: string }[];
   onOptionSelect?: (option: { value: string; label: string }) => void;
   placeholder?: string;
+  onFocus?: () => void;
+  onDismiss?: () => void;
+  emptyMessage?: string;
   disabled?: boolean;
 };
 
@@ -18,7 +21,7 @@ export type AppComboboxProps = {
  * Purpose: Provide a typed search input wrapper for async suggestion lists.
  * Inputs: Label, value, change handler, and placeholder.
  * Output: Search input with icon.
- * Side effects: None.
+ * Side effects: Handles list navigation, selection and dismissal.
  */
 export function AppCombobox({
   label,
@@ -27,8 +30,12 @@ export function AppCombobox({
   options = [],
   onOptionSelect,
   placeholder,
+  onFocus,
+  onDismiss,
+  emptyMessage,
   disabled,
 }: AppComboboxProps) {
+  const inputRef = useRef<HTMLInputElement>(null);
   const generatedId = useId().replaceAll(":", "");
   const listboxId = `${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${generatedId}-options`;
   const [highlightedIndex, setHighlightedIndex] = useState(0);
@@ -45,10 +52,17 @@ export function AppCombobox({
     const option = options[index];
     if (option) onOptionSelect?.(option);
     setDismissed(true);
+    if (onDismiss) inputRef.current?.blur();
+  };
+  const highlight = (index: number) => {
+    setHighlightedIndex(index);
+    document
+      .getElementById(listboxId + "-" + index)
+      ?.scrollIntoView?.({ block: "nearest" });
   };
   return (
     <div className="relative">
-      <Search className="pointer-events-none absolute left-3 top-9 size-4 text-text-tertiary" />
+      <Search className="pointer-events-none absolute left-3 top-9 z-10 size-4 text-text-tertiary" />
       <AppInput
         label={label}
         value={value}
@@ -57,25 +71,42 @@ export function AppCombobox({
           setHighlightedIndex(0);
           onChange(event.currentTarget.value);
         }}
-        onFocus={() => setDismissed(false)}
-        onBlur={() => setDismissed(true)}
+        ref={inputRef}
+        onFocus={() => {
+          setHighlightedIndex(0);
+          setDismissed(false);
+          onFocus?.();
+        }}
+        onBlur={() => {
+          setDismissed(true);
+          onDismiss?.();
+        }}
+        autoComplete="off"
         placeholder={placeholder}
-        className="pl-9"
+        className="pl-9 text-base md:text-sm"
         disabled={disabled}
         role="combobox"
         aria-controls={expanded ? listboxId : undefined}
         aria-expanded={expanded}
         aria-activedescendant={expanded ? `${listboxId}-${activeIndex}` : undefined}
         onKeyDown={(event) => {
+          if (event.key === "Escape" && (expanded || emptyMessage)) {
+            event.preventDefault();
+            event.stopPropagation();
+            setHighlightedIndex(0);
+            setDismissed(true);
+            if (onDismiss) event.currentTarget.blur();
+            return;
+          }
           if (!options.length) return;
           if (event.key === "ArrowDown") {
             event.preventDefault();
             setDismissed(false);
-            setHighlightedIndex(expanded ? (activeIndex + 1) % options.length : 0);
+            highlight(expanded ? (activeIndex + 1) % options.length : 0);
           } else if (event.key === "ArrowUp") {
             event.preventDefault();
             setDismissed(false);
-            setHighlightedIndex(
+            highlight(
               expanded
                 ? (activeIndex - 1 + options.length) % options.length
                 : options.length - 1,
@@ -83,20 +114,20 @@ export function AppCombobox({
           } else if (event.key === "Enter" && expanded) {
             event.preventDefault();
             selectOption(Math.min(highlightedIndex, options.length - 1));
-          } else if (event.key === "Escape" && expanded) {
-            event.preventDefault();
-            event.stopPropagation();
-            setHighlightedIndex(0);
-            setDismissed(true);
           }
         }}
       />
+      {emptyMessage && !options.length && !dismissed ? (
+        <span role="status" className="text-xs text-text-secondary">
+          {emptyMessage}
+        </span>
+      ) : null}
       {expanded ? (
         <ul
           id={listboxId}
           role="listbox"
           aria-label={`${label} suggestions`}
-          className="absolute inset-x-0 top-full z-30 mt-1 max-h-56 overflow-auto rounded-md border border-border bg-surface p-1 shadow-[var(--shadow-raised)]"
+          className="absolute inset-x-0 top-full z-30 mt-1 max-h-56 overflow-auto overscroll-contain rounded-md border border-border bg-surface p-1 shadow-[var(--shadow-raised)]"
         >
           {options.map((option, index) => (
             <li

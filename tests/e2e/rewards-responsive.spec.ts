@@ -215,6 +215,31 @@ test("responsive navigation, task difficulty, and atomic reward lifecycle", asyn
     await expect(
       mobileNav.getByRole("link", { name: "Projects" }).locator("[data-nav-icon]"),
     ).toHaveClass(/bg-brand-soft/);
+    const viewport = await page.context().newCDPSession(page);
+    await viewport.send("Emulation.setSafeAreaInsetsOverride", {
+      insets: { top: 59, bottom: 34 },
+    });
+    const addTask = page.locator("[data-mobile-add-task]");
+    await expect(addTask).toBeVisible();
+    await expect(mobileNav.locator("[data-mobile-add-task]")).toHaveCount(0);
+    const navBounds = (await mobileNav.boundingBox())!;
+    const addBounds = (await addTask.boundingBox())!;
+    expect(navBounds.height - 34).toBeLessThanOrEqual(50);
+    expect(navBounds.y + navBounds.height).toBe(667);
+    expect(addBounds.width).toBeGreaterThanOrEqual(44);
+    expect(addBounds.y + addBounds.height).toBeLessThanOrEqual(navBounds.y - 10);
+    expect(addBounds.x).toBeGreaterThan(375 / 2);
+    for (const control of ["Open task sidebar", "Open account menu"]) {
+      const trigger = page.getByRole("button", { name: control });
+      expect((await trigger.boundingBox())!.y).toBeGreaterThanOrEqual(59);
+    }
+    await addTask.click();
+    const createSheet = page.getByRole("dialog", { name: "Create project task" });
+    await expect(createSheet).toBeVisible();
+    const closeSheet = createSheet.getByRole("button", { name: "Close dialog" });
+    expect((await closeSheet.boundingBox())!.y).toBeGreaterThanOrEqual(59);
+    await closeSheet.click();
+    await expect(createSheet).toBeHidden();
     const mobileNotificationButton = page
       .locator("header")
       .first()
@@ -240,6 +265,15 @@ test("responsive navigation, task difficulty, and atomic reward lifecycle", asyn
     await expect(page).toHaveURL(new RegExp(`/projects/${projectId}$`));
     await notificationPreview.getByRole("link", { name: "View All" }).click();
     await expect(page).toHaveURL(/\/notifications$/);
+    await expect(addTask).toHaveCount(0);
+    await viewport.send("Emulation.setSafeAreaInsetsOverride", { insets: {} });
+    await viewport.detach();
+    await page.goto("/weekly?weekStart=2026-12-14&date=2026-12-16");
+    await addTask.click();
+    await expect(page.getByLabel("Add a task", { exact: true })).toBeFocused();
+    expect(new URL(page.url()).searchParams.get("date")).toBe("2026-12-16");
+    await page.getByRole("button", { name: "Cancel quick add" }).click();
+    await expect(addTask).toBeVisible();
     await page.goto("/weekly");
     await expect(page.getByRole("button", { name: "Open task sidebar" })).toBeVisible();
     await expect(sidebar).toBeHidden();

@@ -37,7 +37,7 @@ export function AppDialog({
         <Dialog.Overlay className="dialog-overlay fixed inset-0 z-40 bg-black/45 backdrop-blur-[2px]" />
         <Dialog.Content
           className={cn(
-            "dialog-surface fixed left-1/2 top-1/2 z-50 max-h-[92dvh] w-[min(96vw,62rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border-2 border-border-strong bg-surface p-4 shadow-[var(--shadow-overlay)] sm:p-6",
+            "dialog-surface fixed z-50 -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border-2 border-border-strong bg-surface p-4 shadow-[var(--shadow-overlay)] sm:p-6",
             className,
           )}
         >

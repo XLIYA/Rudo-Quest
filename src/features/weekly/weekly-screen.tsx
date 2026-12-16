@@ -2,7 +2,7 @@
 import { taskStep } from "@/lib/task-workflow";
 
 import { addDays, format, isValid, parseISO } from "date-fns";
-import { ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -16,6 +16,7 @@ import { AppSkeleton } from "@/components/ui/app-skeleton";
 import { TaskDetailSheet } from "@/components/ui/lazy-task-sheets";
 import { TaskDifficultyPicker } from "@/components/ui/task-difficulty";
 import { TaskRow } from "@/components/ui/task-row";
+import { MobileAddTask } from "@/components/shared/mobile-add-task";
 import { PageHeader } from "@/components/shared/page-header";
 import { useOnline } from "@/hooks/use-online";
 import { getDateInTimeZone, getMondayWeekStart, getWeekDates } from "@/lib/utils/dates";
@@ -76,7 +77,13 @@ export function WeeklyScreen() {
   // navigation; the manual per-day "Add a task..." buttons keep local state.
   const urlQuickDate =
     searchParams.get("quickAdd") && selectedDate !== "closed" ? selectedDate : null;
-  const quickDate = manualQuickDate ?? urlQuickDate;
+  const quickDate = manualQuickDate === selectedDate ? manualQuickDate : urlQuickDate;
+  const addDate =
+    selectedDate === "closed"
+      ? dates.includes(today)
+        ? today
+        : weekStart
+      : selectedDate;
   const online = useOnline();
   const query = useWeekTasks(weekStart);
   const createTask = useCreateTask(weekStart);
@@ -181,7 +188,7 @@ export function WeeklyScreen() {
   };
 
   return (
-    <main className="app-enter mx-auto grid max-w-5xl gap-5 p-3 min-[365px]:p-5 md:p-8">
+    <main className="mx-auto grid max-w-5xl gap-5 p-3 min-[365px]:p-5 md:p-8">
       <PageHeader
         title="Weekly"
         inlineAction
@@ -297,6 +304,10 @@ export function WeeklyScreen() {
                         <div className="grid gap-3 rounded-lg border border-border p-3">
                           <AppInput
                             autoFocus
+                            className="text-base md:text-sm"
+                            onFocus={(event) =>
+                              event.currentTarget.scrollIntoView({ block: "center" })
+                            }
                             label="Add a task"
                             value={quickTitle}
                             disabled={createTask.isPending}
@@ -316,14 +327,24 @@ export function WeeklyScreen() {
                             onChange={setQuickDifficulty}
                             disabled={!online || createTask.isPending}
                           />
-                          <AppButton
-                            disabled={
-                              !online || createTask.isPending || !quickTitle.trim()
-                            }
-                            onClick={() => void submitQuick(date)}
-                          >
-                            Create task
-                          </AppButton>
+                          <div className="flex items-center gap-2">
+                            <AppButton
+                              className="flex-1"
+                              disabled={
+                                !online || createTask.isPending || !quickTitle.trim()
+                              }
+                              onClick={() => void submitQuick(date)}
+                            >
+                              Create task
+                            </AppButton>
+                            <AppIconButton
+                              label="Cancel quick add"
+                              disabled={createTask.isPending}
+                              onClick={closeQuickAdd}
+                            >
+                              <X className="size-5" aria-hidden="true" />
+                            </AppIconButton>
+                          </div>
                         </div>
                       ) : (
                         <AppButton
@@ -349,6 +370,11 @@ export function WeeklyScreen() {
           })}
         </section>
       ) : null}
+      {query.data && !quickDate && (
+        <MobileAddTask
+          href={`/weekly?weekStart=${weekStart}&date=${addDate}&quickAdd=1`}
+        />
+      )}
       {linkedTask ? (
         <TaskDetailSheet
           task={linkedTask}

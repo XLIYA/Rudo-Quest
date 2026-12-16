@@ -1,6 +1,5 @@
 "use client";
 import type { TaskType, TaskPriority } from "@/types/domain";
-import { AppInput } from "./app-input";
 import { AppDatePicker } from "./app-date-picker";
 import { AppSelect } from "./app-select";
 import { AppTimePicker } from "./app-time-picker";
@@ -43,6 +42,7 @@ export function TaskPlanFields({
   setScheduledDate,
   setScheduledTime,
 }: Props) {
+  const [deadlineDate = "", deadlineTime] = deadline.split("T");
   return (
     <>
       <AppSelect
@@ -64,12 +64,24 @@ export function TaskPlanFields({
         onChange={setDifficulty}
         disabled={disabled}
       />
-      <AppInput
-        type="datetime-local"
+      <AppDatePicker
+        label="Deadline date"
         disabled={disabled}
-        label="Deadline (local time)"
-        value={deadline}
-        onChange={(e) => setDeadline(e.target.value)}
+        value={deadlineDate}
+        onValueChange={(date) =>
+          setDeadline(date ? date + "T" + (deadlineTime || "23:59") : "")
+        }
+      />
+      <AppTimePicker
+        label="Deadline time (local)"
+        disabled={disabled || !deadlineDate}
+        value={deadlineTime || null}
+        allowEmpty={!deadlineDate}
+        emptyLabel="Select date first"
+        defaultTime="23:59"
+        onValueChange={(time) => {
+          if (time && deadlineDate) setDeadline(deadlineDate + "T" + time);
+        }}
       />
       <AppDatePicker
         label="Scheduled date"

@@ -42,12 +42,12 @@ function Calendar({
           defaultClassNames.nav,
         ),
         button_previous: cn(
-          "rounded-md text-text-secondary hover:bg-brand-soft focus-visible:outline-2 focus-visible:outline-brand",
+          "grid place-items-center rounded-md text-text-secondary hover:bg-brand-soft focus-visible:outline-2 focus-visible:outline-brand",
           "h-[var(--cell-size)] w-[var(--cell-size)] select-none p-0 aria-disabled:opacity-50",
           defaultClassNames.button_previous,
         ),
         button_next: cn(
-          "rounded-md text-text-secondary hover:bg-brand-soft focus-visible:outline-2 focus-visible:outline-brand",
+          "grid place-items-center rounded-md text-text-secondary hover:bg-brand-soft focus-visible:outline-2 focus-visible:outline-brand",
           "h-[var(--cell-size)] w-[var(--cell-size)] select-none p-0 aria-disabled:opacity-50",
           defaultClassNames.button_next,
         ),

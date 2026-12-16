@@ -547,9 +547,7 @@ export function ProjectSettingsScreen({
                 <div className="lg:col-span-6">
                   <AppTimeZoneInput
                     value={editDraft?.timeZone ?? "UTC"}
-                    onChange={(event) =>
-                      updateEditDraft({ timeZone: event.currentTarget.value })
-                    }
+                    onValueChange={(timeZone) => updateEditDraft({ timeZone })}
                   />
                 </div>
                 <AppButton

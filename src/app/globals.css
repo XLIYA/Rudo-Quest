@@ -428,6 +428,40 @@
   background: transparent;
 }
 
+/* The shell owns the viewport. Only its content pane should scroll on phones. */
+:root {
+  --safe-top: max(env(safe-area-inset-top, 0px), env(safe-area-max-inset-top, 0px));
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --shell-header-height: calc(3.5rem + var(--safe-top));
+  --shell-nav-height: calc(3rem + var(--safe-bottom));
+}
+
+/* Some standalone iPhones report zero insets at launch. Keep controls clear of
+   the status bar on full-height portrait screens, without stacking two insets. */
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: standalone) and (max-width: 47.99rem) and (max-aspect-ratio: 9/19) {
+    :root {
+      --safe-top: max(
+        3rem,
+        env(safe-area-inset-top, 0px),
+        env(safe-area-max-inset-top, 0px)
+      );
+    }
+  }
+}
+
+@media (width < 48rem) {
+  body:has(.app-shell) {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  [data-app-content]:has([data-mobile-add-task]) {
+    padding-bottom: 4.5rem;
+    scroll-padding-bottom: 4.5rem;
+  }
+}
+
 html {
   min-height: 100%;
   background: var(--background);
@@ -536,6 +570,16 @@ select:focus-visible,
 }
 
 @layer components {
+  /* Center dialogs within the usable screen, including after rotating a phone. */
+  .dialog-surface {
+    --safe-left: env(safe-area-inset-left, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
+    left: calc((100% + var(--safe-left) - var(--safe-right)) / 2);
+    top: calc((100dvh + var(--safe-top) - var(--safe-bottom)) / 2);
+    width: min(96vw, 62rem, 100vw - var(--safe-left) - var(--safe-right) - 0.75rem);
+    max-height: min(92dvh, 100dvh - var(--safe-top) - var(--safe-bottom) - 1rem);
+  }
+
   .app-card,
   .neo-card,
   .neo-tile {

@@ -93,6 +93,7 @@ import Link from "next/link";
 import { ProjectIconGlyph } from "./project-pickers";
 import { getProjectColor } from "@/lib/theme/project-colors";
 import { parseISO } from "date-fns";
+import { MobileAddTask } from "@/components/shared/mobile-add-task";
 import { AppAvatar } from "@/components/ui/app-avatar";
 import { cn } from "@/lib/utils/cn";
 const TaskCreateSheet = dynamic(
@@ -225,6 +226,7 @@ export function ProjectDetailScreen({ initial }: { initial?: ProjectSummary } = 
       </main>
     );
   const actorRole = projectAccessRole(project.data);
+  const canCreateTask = actorRole !== "VIEWER" && !project.data.archivedAt;
   const canCreateReward =
     (project.data.isAppAdmin || project.data.role === "SENIOR_MANAGER") &&
     !project.data.archivedAt;
@@ -257,11 +259,13 @@ export function ProjectDetailScreen({ initial }: { initial?: ProjectSummary } = 
               Add reward
             </AppButton>
           )}
-          {actorRole !== "VIEWER" && !project.data.archivedAt ? (
-            <AppButton onClick={() => setCreateOpen(true)}>
+          {canCreateTask ? (
+            <AppButton
+              className="hidden md:inline-flex"
+              onClick={() => setCreateOpen(true)}
+            >
               <Plus className="size-4" aria-hidden="true" />
-              <span className="hidden sm:inline">Create task</span>
-              <span className="sm:hidden">Create</span>
+              Create task
             </AppButton>
           ) : null}
           {isProjectManager(actorRole) ? (
@@ -642,7 +646,8 @@ export function ProjectDetailScreen({ initial }: { initial?: ProjectSummary } = 
           }}
         />
       ) : null}
-      {createOpen ? (
+      {canCreateTask && <MobileAddTask onAdd={() => setCreateOpen(true)} />}
+      {createOpen && canCreateTask ? (
         <TaskCreateSheet
           open
           project={{

@@ -72,7 +72,8 @@ export function AppSelect({
           <Select.Content
             position="popper"
             sideOffset={6}
-            className="z-[70] max-w-[calc(100vw-1.5rem)] max-h-72 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-lg border border-border bg-surface p-1 shadow-[var(--shadow-raised)]"
+            collisionPadding={12}
+            className="z-[70] max-w-[calc(100vw-1.5rem)] max-h-[min(18rem,var(--radix-select-content-available-height))] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-lg border border-border bg-surface p-1 shadow-[var(--shadow-raised)]"
           >
             <Select.Viewport className="max-h-64 overflow-y-auto">
               {options.map((option) => (
