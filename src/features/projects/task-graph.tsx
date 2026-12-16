@@ -22,10 +22,13 @@ export function TaskGraph({
   const graph = useMemo(() => {
     const groups = new Map<string, TaskDto[]>();
     for (const task of tasks) {
-      const id = task.assignee?.id ?? "unassigned";
-      const group = groups.get(id) ?? [];
-      group.push(task);
-      groups.set(id, group);
+      for (const id of task.assignees?.length
+        ? task.assignees.map((a) => a.id)
+        : [task.assignee?.id ?? "unassigned"]) {
+        const group = groups.get(id) ?? [];
+        group.push(task);
+        groups.set(id, group);
+      }
     }
     let y = 40;
     return [...groups.entries()].map(([id, rows]) => {
@@ -33,7 +36,10 @@ export function TaskGraph({
       y += rows.length * 48 + 24;
       return {
         id,
-        name: rows[0]?.assignee?.displayName ?? "Unassigned",
+        name:
+          rows[0]?.assignees?.find((a) => a.id === id)?.displayName ??
+          rows[0]?.assignee?.displayName ??
+          "Unassigned",
         center: start + (rows.length - 1) * 24,
         rows: rows.map((task, i) => ({ task, y: start + i * 48 })),
       };

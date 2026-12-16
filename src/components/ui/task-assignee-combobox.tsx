@@ -4,10 +4,14 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiGet } from "@/lib/api/client";
 import type { ProfileSummary } from "@/types/domain";
+import { X } from "lucide-react";
+import { AppIconButton } from "./app-icon-button";
 import { AppButton } from "./app-button";
 import { AppCombobox } from "./app-combobox";
 
 export type TaskAssigneeComboboxProps = {
+  selected?: ProfileSummary[];
+  onSelectMany?: (members: ProfileSummary[]) => void;
   value: string | null;
   currentAssignee: ProfileSummary | null;
   projectId: string | null;
@@ -24,6 +28,8 @@ export type TaskAssigneeComboboxProps = {
 export function TaskAssigneeCombobox({
   value,
   currentAssignee,
+  selected,
+  onSelectMany,
   projectId,
   onChange,
   disabled,
@@ -46,10 +52,12 @@ export function TaskAssigneeCombobox({
     enabled: !disabled && Boolean(projectId) && debouncedSearch.trim().length >= 2,
   });
   const options =
-    suggestions.data?.map((profile) => ({
-      value: profile.id,
-      label: `${profile.displayName} (@${profile.handle})`,
-    })) ?? [];
+    suggestions.data
+      ?.filter((p) => !selected?.some((a) => a.id === p.id))
+      .map((profile) => ({
+        value: profile.id,
+        label: `${profile.displayName} (@${profile.handle})`,
+      })) ?? [];
 
   if (!projectId) {
     return (
@@ -58,17 +66,42 @@ export function TaskAssigneeCombobox({
   }
   return (
     <div className="grid gap-2">
+      {selected && selected.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {selected.map((p) => (
+            <span
+              key={p.id}
+              className="neo-tile inline-flex max-w-full items-center gap-1 ps-2 text-sm"
+            >
+              <bdi className="truncate">{p.displayName}</bdi>
+              <AppIconButton
+                label={"Remove " + p.displayName}
+                className="size-8 min-h-8 border-0 shadow-none"
+                disabled={disabled}
+                onClick={() => onSelectMany?.(selected.filter((a) => a.id !== p.id))}
+              >
+                <X className="size-4" />
+              </AppIconButton>
+            </span>
+          ))}
+        </div>
+      )}
       <AppCombobox
         label="Assignee"
         value={search}
         onChange={(next) => {
           setSearch(next);
-          onChange(null);
+          if (!selected) onChange(null);
         }}
         onOptionSelect={(option) => {
           const profile = suggestions.data?.find(
             (candidate) => candidate.id === option.value,
           );
+          if (selected && profile) {
+            onSelectMany?.([...selected, profile]);
+            setSearch("");
+            return;
+          }
           setSearch(option.label);
           onChange(option.value, profile);
         }}
@@ -76,7 +109,9 @@ export function TaskAssigneeCombobox({
         placeholder="Search project members"
         disabled={disabled}
       />
-      {value ? (
+      {selected?.length ? (
+        <span className="text-xs text-text-tertiary">Search to add another member.</span>
+      ) : value ? (
         <AppButton
           variant="secondary"
           size="sm"

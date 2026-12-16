@@ -2,7 +2,7 @@
 
 import { ActivityFeedItem } from "@/components/shared/activity-feed-item";
 
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQueryClient, useQuery } from "@tanstack/react-query";
 import {
   CheckCircle2,
   Play,
@@ -18,7 +18,9 @@ import {
   Shapes,
 } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { apiGet } from "@/lib/api/client";
+import { AppToast } from "./app-toast";
+import { TaskRewardEditor } from "./task-reward-editor";
+import { apiGet, apiMutation, normalizeApiClientError } from "@/lib/api/client";
 import { queryKeys } from "@/lib/api/query-keys";
 import { useAllProjects } from "@/features/projects/project-hooks";
 import {
@@ -57,6 +59,8 @@ type TaskDraft = {
   scheduledTime: string | null;
   projectId: string | null;
   assigneeId: string | null;
+  additionalAssigneeIds?: string[];
+  people?: ProfileSummary[];
   iconKey: ProjectIconKey | null;
   taskType: TaskType;
   priority: TaskPriority;
@@ -107,6 +111,7 @@ function toDraft(task: TaskDto): TaskDraft {
     scheduledTime: task.scheduledTime?.slice(0, 5) ?? null,
     projectId: task.projectId,
     assigneeId: task.assignee?.id ?? null,
+    people: task.assignees ?? (task.assignee ? [task.assignee] : []),
     iconKey: task.iconKey,
     taskType: task.taskType,
     priority: task.priority,
@@ -123,10 +128,12 @@ function toDraft(task: TaskDto): TaskDraft {
  */
 function ProjectCombobox({
   value,
+  current,
   onChange,
   disabled,
 }: {
   value: string | null;
+  current: TaskDto["project"];
   onChange: (value: string | null) => void;
   disabled: boolean;
 }) {
@@ -142,12 +149,12 @@ function ProjectCombobox({
       })) ?? []),
   ];
 
+  if (current && current.id === value && !options.some((o) => o.value === value))
+    options.push({ value: current.id, label: current.title });
   return (
     <AppSelect
       label="Project"
-      value={
-        projectsQuery.isLoading || projectsQuery.isError ? "" : (value ?? "__personal__")
-      }
+      value={value ?? "__personal__"}
       onValueChange={(next) => onChange(next === "__personal__" ? null : next)}
       options={options}
       disabled={disabled || projectsQuery.isLoading || projectsQuery.isError}
@@ -179,6 +186,20 @@ export function TaskDetailSheet({
 }: TaskDetailSheetProps) {
   const [reason, setReason] = useState("");
   const [copyStatus, setCopyStatus] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const client = useQueryClient();
+  const remove = useMutation({
+    mutationFn: (target: TaskDto) =>
+      apiMutation("delete", "/api/tasks/" + target.id + "?permanent=true", {
+        version: target.version,
+      }),
+    onSuccess: () => {
+      onOpenChange(false);
+      void client.invalidateQueries();
+      AppToast("Task deleted", "success");
+    },
+    onError: (e) => AppToast(normalizeApiClientError(e).message, "error"),
+  });
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [saving, setSaving] = useState(false);
   // The draft is keyed to the task identity only. Version bumps from
@@ -198,10 +219,14 @@ export function TaskDetailSheet({
   const reward = useQuery({
     queryKey: ["task-reward", activeTask?.id, activeTask?.version],
     queryFn: ({ signal }) =>
-      apiGet<{ title: string; group: boolean; allocated: number; earned: number } | null>(
-        `/api/tasks/${activeTask?.id}/reward`,
-        signal,
-      ),
+      apiGet<{
+        title: string;
+        group: boolean;
+        version: number;
+        editable: boolean;
+        allocated: number;
+        earned: number;
+      } | null>(`/api/tasks/${activeTask?.id}/reward`, signal),
     enabled: open && Boolean(activeTask?.rewardId),
   });
   const activity = useQuery({
@@ -226,7 +251,7 @@ export function TaskDetailSheet({
     : null;
 
   if (!activeTask || !draft) return null;
-  const archivedReadOnly = Boolean(activeTask.archivedAt);
+  const archivedReadOnly = Boolean(activeTask.archivedAt || activeTask.projectArchived);
   const detailsDisabled =
     archivedReadOnly || offline || saving || !activeTask.permissions.canEditDetails;
   // Members may reassign project tasks without broader edit rights, so the
@@ -263,12 +288,19 @@ export function TaskDetailSheet({
     if (saving) return;
     setSaving(true);
     try {
-      const nextAssigneeId = draft.projectId ? draft.assigneeId : activeTask.createdBy.id;
+      const { people, ...fields } = draft;
+      const nextAssigneeId = draft.projectId
+        ? (people?.[0]?.id ?? null)
+        : activeTask.createdBy.id;
+      const additionalAssigneeIds = draft.projectId
+        ? (people?.slice(1).map((p) => p.id) ?? [])
+        : [];
       const values: TaskDetailSaveValues =
         !activeTask.permissions.canEditDetails && activeTask.permissions.canAssign
-          ? { version: draft.version, assigneeId: nextAssigneeId }
+          ? { version: draft.version, assigneeId: nextAssigneeId, additionalAssigneeIds }
           : {
-              ...draft,
+              ...fields,
+              additionalAssigneeIds,
               title: draft.title.trim(),
               description: draft.description?.trim() || null,
               scheduledTime: draft.scheduledTime || null,
@@ -393,24 +425,22 @@ export function TaskDetailSheet({
                 bodyClassName="sm:grid-cols-2 items-start"
               >
                 <ProjectCombobox
+                  current={activeTask.project}
                   value={draft.projectId}
                   onChange={(value) => {
                     update("projectId", value);
-                    update("assigneeId", value ? null : activeTask.createdBy.id);
+                    update("people", []);
                   }}
                   disabled={detailsDisabled}
                 />
                 <TaskAssigneeCombobox
-                  key={`${activeTask.id}:${activeTask.projectId ?? "personal"}`}
-                  value={draft.assigneeId}
-                  currentAssignee={
-                    draft.projectId === activeTask.projectId &&
-                    draft.assigneeId === activeTask.assignee?.id
-                      ? activeTask.assignee
-                      : null
-                  }
+                  key={`${activeTask.id}:${draft.projectId ?? "personal"}`}
+                  value={draft.people?.[0]?.id ?? null}
+                  currentAssignee={null}
+                  selected={draft.people}
+                  onSelectMany={(value) => update("people", value)}
                   projectId={draft.projectId}
-                  onChange={(value) => update("assigneeId", value)}
+                  onChange={(_, p) => update("people", p ? [p] : [])}
                   disabled={assigneeDisabled}
                 />
                 <AppDisclosure
@@ -458,6 +488,27 @@ export function TaskDetailSheet({
                   </AppButton>
                 </div>
               )}
+              {activeTask.status === "DONE" &&
+                !archivedReadOnly &&
+                activeTask.permissions.canArchive && (
+                  <AppButton
+                    variant="secondary"
+                    disabled={offline || pending}
+                    onClick={() => setConfirmArchive(true)}
+                  >
+                    <Archive className="size-4" />
+                    Archive
+                  </AppButton>
+                )}
+              {activeTask.permissions.canDelete && !activeTask.projectArchived && (
+                <AppButton
+                  variant="danger"
+                  disabled={offline || pending || remove.isPending}
+                  onClick={() => setDeleting(true)}
+                >
+                  Delete task
+                </AppButton>
+              )}
             </div>
             <aside className="grid min-w-0 grid-cols-1 content-start gap-4">
               <AppPanel
@@ -473,6 +524,28 @@ export function TaskDetailSheet({
                   (activeTask.status !== "DONE" ||
                     activeTask.permissions.canTransition) && (
                     <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3 [&>button]:px-2 [&>button]:gap-1">
+                      {activeTask.projectId && activeTask.permissions.canTransition && (
+                        <AppSelect
+                          className="col-span-full"
+                          label="Task status"
+                          value={activeTask.status}
+                          options={[
+                            { value: "TODO", label: "To do" },
+                            { value: "IN_PROGRESS", label: "In progress" },
+                            { value: "PENDING_REVIEW", label: "Pending review" },
+                            ...(activeTask.status === "DONE" ||
+                            (activeTask.status === "PENDING_REVIEW" &&
+                              activeTask.permissions.canApprove)
+                              ? [{ value: "DONE", label: "Completed" }]
+                              : []),
+                          ]}
+                          disabled={transitionsDisabled || pending}
+                          onValueChange={(status) => {
+                            if (status !== activeTask.status)
+                              onAction(activeTask, "move", { status });
+                          }}
+                        />
+                      )}
                       {activeTask.status === "TODO" && (
                         <AppButton
                           disabled={transitionsDisabled || pending}
@@ -574,7 +647,8 @@ export function TaskDetailSheet({
                     <dt className="text-text-secondary">Assignee</dt>
                     <dd>
                       <BidiText>
-                        {activeTask.assignee?.displayName ?? "Unassigned"}
+                        {draft.people?.map((p) => p.displayName).join(", ") ||
+                          "Unassigned"}
                       </BidiText>
                     </dd>
                   </div>
@@ -605,6 +679,23 @@ export function TaskDetailSheet({
                     </dd>
                   </div>
                 </dl>
+                {activeTask.projectId &&
+                  !archivedReadOnly &&
+                  activeTask.status !== "DONE" &&
+                  (!activeTask.rewardId || reward.data?.editable) && (
+                    <TaskRewardEditor
+                      key={
+                        activeTask.id +
+                        ":" +
+                        activeTask.version +
+                        ":" +
+                        reward.data?.version
+                      }
+                      task={activeTask}
+                      reward={reward.data}
+                      disabled={offline || pending}
+                    />
+                  )}
                 {activeTask.rewardId && reward.data && (
                   <section>
                     <h2 className="text-sm font-semibold">
@@ -659,6 +750,17 @@ export function TaskDetailSheet({
         ) : null}
         <TaskAttachments task={activeTask} open={open} offline={offline} />
       </AppDialog>
+      <AppConfirmDialog
+        open={deleting}
+        onOpenChange={setDeleting}
+        title="Delete task permanently?"
+        description="This removes the task, its subtasks, files and reward records. This cannot be undone."
+        confirmLabel="Delete task"
+        onConfirm={() => {
+          setDeleting(false);
+          remove.mutate(activeTask);
+        }}
+      />
       <AppConfirmDialog
         open={confirmArchive}
         onOpenChange={setConfirmArchive}

@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { Mic, Square, Paperclip, Trash2 } from "lucide-react";
+import { VoicePlayer } from "./voice-player";
 import { AppButton } from "./app-button";
 const formats = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4"];
 /** Purpose: Record speech and release microphone resources when finished. Inputs: File upload handler and disabled state. Output: Recording, preview and retry controls. Side effects: Requests microphone access only after a click. */
@@ -16,7 +18,17 @@ export function VoiceRecorder({
   const [state, setState] = useState<"idle" | "starting" | "recording">("idle"),
     [message, setMessage] = useState(""),
     [clip, setClip] = useState<File | null>(null);
-  const previewRef = useRef<HTMLAudioElement>(null);
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    if (state !== "recording") return;
+    const start = Date.now();
+    const timer = setInterval(
+      () => setElapsed(Math.floor((Date.now() - start) / 1000)),
+      500,
+    );
+    return () => clearInterval(timer);
+  }, [state]);
+
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -26,12 +38,7 @@ export function VoiceRecorder({
       r?.stream.getTracks().forEach((t) => t.stop());
     };
   }, []);
-  useEffect(() => {
-    if (!clip) return;
-    const url = URL.createObjectURL(clip);
-    if (previewRef.current) previewRef.current.src = url;
-    return () => URL.revokeObjectURL(url);
-  }, [clip]);
+
   async function start() {
     if (requesting.current || recorder.current?.state === "recording") return;
     if (typeof MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia) {
@@ -92,6 +99,7 @@ export function VoiceRecorder({
           ),
         );
       };
+      setElapsed(0);
       r.start(500);
       setState("recording");
     } catch {
@@ -106,16 +114,31 @@ export function VoiceRecorder({
   }
   return (
     <div className="grid min-w-0 gap-2">
+      <p className="text-xs text-text-secondary" role="status">
+        {state === "recording"
+          ? "Recording · " +
+            Math.floor(elapsed / 60) +
+            ":" +
+            String(elapsed % 60).padStart(2, "0")
+          : clip
+            ? "Preview your recording, then attach or discard it."
+            : "Record a voice note, then listen before attaching."}
+      </p>
+      {clip && <VoicePlayer src={clip} label="Recording preview" />}
       <div className="flex flex-wrap gap-2">
         {state === "recording" ? (
-          <AppButton onClick={() => recorder.current?.stop()}>Stop recording</AppButton>
-        ) : (
+          <AppButton variant="danger" onClick={() => recorder.current?.stop()}>
+            <Square className="size-4" aria-hidden />
+            Stop recording
+          </AppButton>
+        ) : clip ? null : (
           <AppButton
             size="sm"
-            variant="secondary"
+            variant="primary"
             disabled={disabled || state === "starting"}
             onClick={() => void start()}
           >
+            <Mic className="size-4" aria-hidden />
             {state === "starting" ? "Opening microphone…" : "Record voice"}
           </AppButton>
         )}
@@ -134,6 +157,7 @@ export function VoiceRecorder({
                 }
               }}
             >
+              <Paperclip className="size-4" aria-hidden />
               Attach recording
             </AppButton>
             <AppButton
@@ -142,19 +166,13 @@ export function VoiceRecorder({
               disabled={disabled}
               onClick={() => setClip(null)}
             >
+              <Trash2 className="size-4" aria-hidden />
               Discard recording
             </AppButton>
           </>
         )}
       </div>
-      {clip && (
-        <audio
-          aria-label="Recording preview"
-          controls
-          ref={previewRef}
-          className="max-w-full"
-        />
-      )}
+
       {message && (
         <p role="status" className="text-sm">
           {message}

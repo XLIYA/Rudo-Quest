@@ -1,3 +1,4 @@
+import { areProjectMembers } from "@/server/repositories/project-repository";
 import { hasExecutiveAccess, isProjectManager } from "@/lib/project-roles";
 import { AppError } from "@/lib/api/errors";
 import { runDbTransaction, type DbExecutor } from "@/lib/db/client";
@@ -117,6 +118,11 @@ export async function createTask(
   },
 ): Promise<TaskDto> {
   const assigneeId = payload.projectId ? (payload.assigneeId ?? null) : userId;
+  await validateCollaborators(
+    payload.projectId,
+    assigneeId,
+    payload.additionalAssigneeIds,
+  );
   if (payload.projectId) {
     const access = await findProjectAccess(payload.projectId, userId);
     if (access?.archivedAt)
@@ -189,24 +195,13 @@ export async function createTask(
       );
       await applyStoryRollup(userId, task.parentTaskId, tx);
     }
-    const assignmentNotification =
-      task.assignee && task.assignee.id !== userId
-        ? await createNotification(
-            {
-              recipientId: task.assignee.id,
-              type: "TASK_ASSIGNED",
-              title: "Task assigned",
-              body: task.title,
-              href: `/weekly?date=${task.scheduledDate}&task=${task.id}`,
-            },
-            tx,
-          )
-        : null;
-    return { task, assignmentNotification };
+    return { task, notifications: await notifyAssignments(userId, task, [], tx) };
   });
-  if (result.assignmentNotification && result.task.assignee) {
-    await deliverPushBestEffort(result.assignmentNotification, result.task.assignee.id);
-  }
+  await Promise.all(
+    result.notifications.map(({ notification, id }) =>
+      deliverPushBestEffort(notification, id),
+    ),
+  );
   return result.task;
 }
 
@@ -231,7 +226,8 @@ export async function updateTask(
   const { version, ...changes } = payload;
   const changedKeys = Object.keys(changes);
   const assignmentOnly =
-    changedKeys.length > 0 && changedKeys.every((key) => key === "assigneeId");
+    changedKeys.length > 0 &&
+    changedKeys.every((key) => key === "assigneeId" || key === "additionalAssigneeIds");
   await assertCanEditTask(userId, task, false, assignmentOnly);
   if (
     task.taskType === "STORY" &&
@@ -262,6 +258,17 @@ export async function updateTask(
   }
   const targetAssignee =
     changes.assigneeId === undefined ? (task.assignee?.id ?? null) : changes.assigneeId;
+  if (
+    (task.assignees?.length ?? 0) > 1 &&
+    (targetProjectId !== task.projectId ||
+      (changes.assigneeId !== undefined && changes.additionalAssigneeIds === undefined))
+  )
+    changes.additionalAssigneeIds ??= [];
+  await validateCollaborators(
+    targetProjectId,
+    targetAssignee,
+    changes.additionalAssigneeIds,
+  );
   if (targetProjectId && targetProjectId !== task.projectId) {
     const targetAccess = await findProjectAccess(targetProjectId, userId);
     if (targetAccess?.archivedAt) {
@@ -287,7 +294,9 @@ export async function updateTask(
     const updated = await updateTaskRow(taskId, version, changes, userId, tx);
     if (!updated) throw new AppError("CONFLICT", 409, "Task changed on another device.");
     const eventType =
-      task.assignee?.id !== updated.assignee?.id ? "TASK_ASSIGNED" : "TASK_UPDATED";
+      assignedIds(task).join() !== assignedIds(updated).join()
+        ? "TASK_ASSIGNED"
+        : "TASK_UPDATED";
     await createActivityEvent(
       {
         actorId: userId,
@@ -299,6 +308,14 @@ export async function updateTask(
           changes: Object.fromEntries(
             Object.keys(changes)
               .map((key) => {
+                if (key === "additionalAssigneeIds")
+                  return [
+                    "assignees",
+                    {
+                      before: assignedIds(task).join(", "),
+                      after: assignedIds(updated).join(", "),
+                    },
+                  ];
                 const field = key as keyof TaskDto;
                 const before =
                   task.projectId !== updated.projectId && key !== "projectId"
@@ -318,27 +335,16 @@ export async function updateTask(
       },
       tx,
     );
-    const assignmentNotification =
-      eventType === "TASK_ASSIGNED" && updated.assignee && updated.assignee.id !== userId
-        ? await createNotification(
-            {
-              recipientId: updated.assignee.id,
-              type: "TASK_ASSIGNED",
-              title: "Task assigned",
-              body: updated.title,
-              href: `/weekly?date=${updated.scheduledDate}&task=${updated.id}`,
-            },
-            tx,
-          )
-        : null;
-    return { updated, assignmentNotification };
+    return {
+      updated,
+      notifications: await notifyAssignments(userId, updated, assignedIds(task), tx),
+    };
   });
-  if (result.assignmentNotification && result.updated.assignee) {
-    await deliverPushBestEffort(
-      result.assignmentNotification,
-      result.updated.assignee.id,
-    );
-  }
+  await Promise.all(
+    result.notifications.map(({ notification, id }) =>
+      deliverPushBestEffort(notification, id),
+    ),
+  );
   return result.updated;
 }
 
@@ -436,24 +442,16 @@ export async function moveTask(
   await assertCanEditTask(userId, task, false);
   assertTaskVersion(task, version);
   if (task.status === status && options.beforeId === undefined) return task;
-  if (task.status === "DONE")
-    throw new AppError("CONFLICT", 409, "Reopen this task before moving it.");
-  if (
-    task.projectId &&
-    task.status === "PENDING_REVIEW" &&
-    status !== "PENDING_REVIEW" &&
-    status !== "DONE"
-  ) {
-    if (!options.reason?.trim())
-      throw new AppError("BAD_REQUEST", 400, "Enter a review decision reason.");
-    status = task.previousStatus === "TODO" ? "TODO" : "IN_PROGRESS";
-  }
-
   if (status === "DONE") {
     return completeTask(userId, taskId, version);
   }
 
-  const previousStatus = status === "PENDING_REVIEW" ? task.status : null;
+  const previousStatus =
+    status === "PENDING_REVIEW"
+      ? task.status === "DONE"
+        ? "IN_PROGRESS"
+        : task.status
+      : null;
   return runDbTransaction(async (tx) => {
     const rank =
       options.beforeId === undefined
@@ -466,11 +464,13 @@ export async function moveTask(
     const eventType =
       status === task.status
         ? "TASK_REORDERED"
-        : options.reason
-          ? "TASK_REVIEWED"
-          : status === "IN_PROGRESS"
-            ? "TASK_STARTED"
-            : "TASK_UPDATED";
+        : task.status === "DONE"
+          ? "TASK_REOPENED"
+          : options.reason
+            ? "TASK_REVIEWED"
+            : status === "IN_PROGRESS"
+              ? "TASK_STARTED"
+              : "TASK_UPDATED";
     return commitTaskTransition(
       userId,
       taskId,
@@ -495,7 +495,7 @@ export async function archiveTask(
   version: number,
 ): Promise<TaskDto> {
   const task = await getTask(userId, taskId);
-  await assertCanEditTask(userId, task, false);
+  await assertCanEditTask(userId, task, false, true);
   return commitTaskTransition(
     userId,
     taskId,
@@ -530,20 +530,22 @@ async function commitTaskTransition(
       const access = await lockRewardAccess(userId, before.projectId, tx);
       if (!access || access.archivedAt)
         throw new AppError("FORBIDDEN", 403, "Project is read-only.");
-      assertCanMutateTask(
-        userId,
-        access.role as import("@/types/domain").ProjectRole,
-        before.assignee?.id ?? null,
-        false,
-      );
+      if (!(eventType === "TASK_ARCHIVED" && access.role === "MEMBER"))
+        assertCanMutateTask(
+          userId,
+          access.role as import("@/types/domain").ProjectRole,
+          assignedIds(before).includes(userId) ? userId : null,
+          false,
+        );
       if (
         before.status === "DONE" &&
+        eventType !== "TASK_ARCHIVED" &&
         (eventType !== "TASK_REOPENED" || !hasExecutiveAccess(access.role))
       )
         throw new AppError(
           "FORBIDDEN",
           403,
-          "Only the owner or senior manager may reopen completed tasks.",
+          "Only the project manager or senior manager may reopen completed tasks.",
         );
       if ((changes.status === "DONE" || reason) && !isProjectManager(access.role))
         throw new AppError("FORBIDDEN", 403, "Manager approval required.");
@@ -726,6 +728,7 @@ export async function createSubtask(
     description?: string | null;
     iconKey?: TaskDto["iconKey"];
     assigneeId?: string | null;
+    additionalAssigneeIds?: string[];
     taskType?: Exclude<TaskDto["taskType"], "STORY">;
     priority?: TaskDto["priority"];
     difficulty?: number;
@@ -741,6 +744,7 @@ export async function createSubtask(
     projectId: story.projectId,
     parentTaskId: story.id,
     assigneeId: payload.assigneeId,
+    additionalAssigneeIds: payload.additionalAssigneeIds,
     title: payload.title,
     description: payload.description,
     iconKey: payload.iconKey,
@@ -816,7 +820,12 @@ async function assertCanEditTask(
     throw new AppError("CONFLICT", 409, "Archived projects are read-only.");
   }
   if (allowMemberAssignment && access?.role === "MEMBER") return;
-  assertCanMutateTask(userId, access?.role ?? null, task.assignee?.id ?? null, editAny);
+  assertCanMutateTask(
+    userId,
+    access?.role ?? null,
+    assignedIds(task).includes(userId) ? userId : null,
+    editAny,
+  );
 }
 
 /** Purpose: Keep a completed project checklist read-only under concurrent actions. Inputs: Parent ID and active transaction. Output: Void. Side effects: Locks the Story row. */
@@ -828,4 +837,46 @@ export async function assertChecklistOpen(parent: string, tx: DbExecutor) {
       409,
       "Reopen the Story before changing its checklist.",
     );
+}
+
+function assignedIds(task: TaskDto) {
+  return task.assignees?.map((a) => a.id) ?? (task.assignee ? [task.assignee.id] : []);
+}
+async function validateCollaborators(
+  project: string | null,
+  primary: string | null,
+  ids?: string[],
+) {
+  if (!ids?.length) return;
+  if (
+    !project ||
+    !primary ||
+    ids.includes(primary) ||
+    !(await areProjectMembers(project, ids))
+  )
+    throw new AppError("BAD_REQUEST", 400, "Choose distinct members of this project.");
+}
+async function notifyAssignments(
+  actor: string,
+  task: TaskDto,
+  previous: string[],
+  tx: DbExecutor,
+) {
+  return Promise.all(
+    assignedIds(task)
+      .filter((id) => id !== actor && !previous.includes(id))
+      .map(async (id) => ({
+        id,
+        notification: await createNotification(
+          {
+            recipientId: id,
+            type: "TASK_ASSIGNED",
+            title: "Task assigned",
+            body: task.title,
+            href: "/tasks/" + task.id,
+          },
+          tx,
+        ),
+      })),
+  );
 }

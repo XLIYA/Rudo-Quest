@@ -33,7 +33,7 @@ export function ProjectProgress({ project }: { project: ProjectSummary }) {
   return (
     <section
       aria-label="Project overview"
-      className="app-card grid min-w-0 grid-cols-[auto_1fr] items-center gap-4 p-4"
+      className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-4 p-1"
     >
       <div
         role="img"

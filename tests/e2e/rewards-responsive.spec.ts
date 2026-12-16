@@ -355,6 +355,7 @@ test("responsive navigation, task difficulty, and atomic reward lifecycle", asyn
     await page.getByRole("checkbox", { name: "Reward task difficulty 5" }).check();
     await page.getByRole("button", { name: "Create reward for 2 tasks" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.getByRole("button", { name: /Task rewards ·/ }).click();
     await expect(page.getByText("10,000,000 toman total")).toBeVisible();
     await expect(page.locator("article[data-reward=true]")).toHaveCount(3);
     const rewardsResponse = await page.request.get(`/api/projects/${projectId}/rewards`);
@@ -407,6 +408,7 @@ test("responsive navigation, task difficulty, and atomic reward lifecycle", asyn
       expect(complete.status()).toBe(200);
     }
     await page.reload();
+    await page.getByRole("button", { name: /Task rewards ·/ }).click();
     await expect(page.getByText("Recorded in internal ledger")).toBeVisible();
     const ledger = (await (await page.request.get(ledgerUrl)).json()).data;
     expect(ledger).toMatchObject({

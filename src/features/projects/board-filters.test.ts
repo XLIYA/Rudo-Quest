@@ -1,3 +1,4 @@
+import { splitCompletions } from "./board-filters";
 import { describe, it, expect } from "vitest";
 import { filterBoard, initialBoardFilters, overdue } from "./board-filters";
 import type { TaskDto } from "@/types/domain";
@@ -42,4 +43,30 @@ describe("project board", () => {
       second,
     ]);
   });
+});
+
+it("retains a completion for seven full days, then sorts history by completion time", () => {
+  const now = Date.parse("2026-12-16T12:00:00Z");
+  const done = (id: string, age: number) => ({
+    ...base,
+    id,
+    status: "DONE" as const,
+    completedAt: new Date(now - age).toISOString(),
+  });
+  const week = 604800000;
+  const recent = done("recent", week - 1),
+    older = done("older", week + 5000),
+    cutoff = done("cutoff", week);
+  expect(
+    splitCompletions(
+      [
+        older,
+        recent,
+        base,
+        cutoff,
+        { ...older, archivedAt: new Date(now).toISOString() },
+      ],
+      now,
+    ),
+  ).toEqual({ board: [recent, base], history: [cutoff, older] });
 });

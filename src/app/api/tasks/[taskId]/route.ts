@@ -1,3 +1,4 @@
+import { permanentlyDelete } from "@/server/services/deletion-service";
 import type { NextRequest } from "next/server";
 import { apiSuccess } from "@/lib/api/response";
 import { uuidSchema } from "@/lib/validation/common";
@@ -53,7 +54,12 @@ export async function DELETE(request: NextRequest, context: Context) {
     const { taskId } = await context.params;
     const body = taskActionSchema.parse(await readJson(request));
     return apiSuccess(
-      await archiveTask(user.id, uuidSchema.parse(taskId), body.version),
+      request.nextUrl.searchParams.get("permanent") === "true"
+        ? await permanentlyDelete(user.id, {
+            id: uuidSchema.parse(taskId),
+            version: body.version,
+          })
+        : await archiveTask(user.id, uuidSchema.parse(taskId), body.version),
       { requestId },
     );
   });

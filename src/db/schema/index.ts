@@ -117,6 +117,12 @@ export const projects = pgTable(
   ],
 );
 
+export const applicationAdmins = pgTable("application_admins", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => profiles.id, { onDelete: "cascade" }),
+});
+
 export const projectMemberships = pgTable(
   "project_memberships",
   {
@@ -200,6 +206,10 @@ export const tasks = pgTable(
     createdBy: uuid("created_by")
       .notNull()
       .references(() => profiles.id),
+    additionalAssigneeIds: uuid("additional_assignee_ids")
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
     assigneeId: uuid("assignee_id").references(() => profiles.id),
     title: text("title").notNull(),
     description: text("description"),
@@ -231,6 +241,11 @@ export const tasks = pgTable(
       table.position,
       table.createdAt,
       table.id,
+    ),
+    index("tasks_additional_assignees_idx").using("gin", table.additionalAssigneeIds),
+    check(
+      "valid_additional_assignees",
+      sql`cardinality(additional_assignee_ids)=0 or (project_id is not null and assignee_id is not null and not (assignee_id=any(additional_assignee_ids)))`,
     ),
     index("tasks_project_assignee_idx").on(table.projectId, table.assigneeId),
     index("tasks_assignee_date_status_idx").on(
@@ -610,7 +625,7 @@ export const taskRewardEntries = pgTable(
   {
     taskId: uuid("task_id")
       .primaryKey()
-      .references(() => tasks.id),
+      .references(() => tasks.id, { onDelete: "cascade" }),
     rewardId: uuid("reward_id")
       .notNull()
       .references(() => taskRewards.id),
@@ -633,7 +648,7 @@ export const taskRewardAdjustments = pgTable(
     id: uuid("id").primaryKey(),
     taskId: uuid("task_id")
       .notNull()
-      .references(() => taskRewardEntries.taskId),
+      .references(() => taskRewardEntries.taskId, { onDelete: "cascade" }),
     actorId: uuid("actor_id")
       .notNull()
       .references(() => profiles.id),

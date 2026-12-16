@@ -1,3 +1,4 @@
+import { collaboratorFields, assignedTo } from "./assignment-fields";
 import { hasExecutiveAccess, isProjectManager } from "@/lib/project-roles";
 import {
   and,
@@ -49,6 +50,9 @@ export type TaskDtoRow = {
   createdByDisplayName: string;
   createdByAvatarPath: string | null;
   assigneeId: string | null;
+  isAppAdmin?: boolean;
+  projectArchivedAt?: Date | null;
+  collaborators?: TaskDto["assignees"];
   assigneeHandle: string | null;
   assigneeDisplayName: string | null;
   assigneeAvatarPath: string | null;
@@ -87,10 +91,15 @@ export function toTaskDto(
 ): TaskDto {
   const canEditDetails = row.projectId
     ? isProjectManager(row.viewerRole) ||
-      (row.viewerRole === "MEMBER" && row.assigneeId === viewerUserId)
+      (row.viewerRole === "MEMBER" &&
+        (row.assigneeId === viewerUserId ||
+          row.collaborators?.some((a) => a.id === viewerUserId) === true))
     : row.createdById === viewerUserId;
   const canTransition = row.projectId
-    ? canEditDetails || (row.viewerRole === "MEMBER" && row.assigneeId === viewerUserId)
+    ? canEditDetails ||
+      (row.viewerRole === "MEMBER" &&
+        (row.assigneeId === viewerUserId ||
+          row.collaborators?.some((a) => a.id === viewerUserId) === true))
     : row.createdById === viewerUserId;
   const canCreateSubtasks = row.projectId
     ? isProjectManager(row.viewerRole) || row.viewerRole === "MEMBER"
@@ -100,6 +109,14 @@ export function toTaskDto(
   const canAssign = row.projectId
     ? isProjectManager(row.viewerRole) || row.viewerRole === "MEMBER"
     : row.createdById === viewerUserId;
+  const primary = row.assigneeId
+    ? {
+        id: row.assigneeId,
+        handle: row.assigneeHandle ?? "unknown",
+        displayName: row.assigneeDisplayName ?? "Unknown user",
+        avatarUrl: profileAssetUrl(row.assigneeAvatarPath, avatarUrls),
+      }
+    : null;
   return {
     id: row.id,
     projectId: row.projectId,
@@ -109,14 +126,9 @@ export function toTaskDto(
       displayName: row.createdByDisplayName,
       avatarUrl: profileAssetUrl(row.createdByAvatarPath, avatarUrls),
     },
-    assignee: row.assigneeId
-      ? {
-          id: row.assigneeId,
-          handle: row.assigneeHandle ?? "unknown",
-          displayName: row.assigneeDisplayName ?? "Unknown user",
-          avatarUrl: profileAssetUrl(row.assigneeAvatarPath, avatarUrls),
-        }
-      : null,
+    assignee: primary,
+    projectArchived: Boolean(row.projectArchivedAt),
+    assignees: primary ? [primary, ...(row.collaborators ?? [])] : [],
     title: row.title,
     description: row.description,
     iconKey: row.iconKey as ProjectIconKey | null,
@@ -149,7 +161,10 @@ export function toTaskDto(
       canTransition:
         canTransition &&
         (!row.projectId || row.status !== "DONE" || hasExecutiveAccess(row.viewerRole)),
-      canArchive: canTransition,
+      canArchive: !row.projectId ? canTransition : canAssign,
+      canDelete: Boolean(
+        row.projectId && (row.isAppAdmin || row.viewerRole === "SENIOR_MANAGER"),
+      ),
       canAssign: canAssign && row.status !== "DONE",
     },
     project: row.projectId
@@ -194,6 +209,7 @@ export async function listWeekTasks(input: {
       createdByHandle: creator.handle,
       createdByDisplayName: creator.displayName,
       createdByAvatarPath: creator.avatarPath,
+      ...collaboratorFields,
       assigneeId: tasks.assigneeId,
       assigneeHandle: assignee.handle,
       assigneeDisplayName: assignee.displayName,
@@ -252,7 +268,7 @@ export async function listWeekTasks(input: {
               input.includeDoneOutsideWeek ? eq(tasks.status, "DONE") : undefined,
             ),
         input.incompleteOnly ? ne(tasks.status, "DONE") : undefined,
-        input.assignedOnly ? eq(tasks.assigneeId, input.userId) : undefined,
+        input.assignedOnly ? assignedTo(input.userId) : undefined,
         input.projectId ? eq(tasks.projectId, input.projectId) : undefined,
         input.personalOnly ? isNull(tasks.projectId) : undefined,
         input.includeSubtasks ? undefined : isNull(tasks.parentTaskId),
@@ -260,7 +276,7 @@ export async function listWeekTasks(input: {
         or(
           and(
             isNull(tasks.projectId),
-            or(eq(tasks.createdBy, input.userId), eq(tasks.assigneeId, input.userId)),
+            or(eq(tasks.createdBy, input.userId), assignedTo(input.userId)),
           ),
           and(
             isNotNull(tasks.projectId),
@@ -299,6 +315,7 @@ export async function findTaskDto(
       createdByHandle: creator.handle,
       createdByDisplayName: creator.displayName,
       createdByAvatarPath: creator.avatarPath,
+      ...collaboratorFields,
       assigneeId: tasks.assigneeId,
       assigneeHandle: assignee.handle,
       assigneeDisplayName: assignee.displayName,
@@ -368,6 +385,7 @@ export async function insertTask(
     createdBy: string;
     projectId: string | null;
     assigneeId: string | null;
+    additionalAssigneeIds?: string[];
     title: string;
     description?: string | null;
     iconKey?: ProjectIconKey | null;
@@ -388,6 +406,7 @@ export async function insertTask(
       projectId: input.projectId,
       createdBy: input.createdBy,
       assigneeId: input.assigneeId,
+      additionalAssigneeIds: input.additionalAssigneeIds,
       title: input.title,
       description: input.description ?? null,
       iconKey: input.iconKey ?? null,
@@ -419,6 +438,7 @@ export async function updateTaskRow(
   values: Partial<{
     projectId: string | null;
     assigneeId: string | null;
+    additionalAssigneeIds?: string[];
     title: string;
     description: string | null;
     iconKey: ProjectIconKey | null;
@@ -639,6 +659,7 @@ export async function listSubtasks(
       createdByHandle: creator.handle,
       createdByDisplayName: creator.displayName,
       createdByAvatarPath: creator.avatarPath,
+      ...collaboratorFields,
       assigneeId: tasks.assigneeId,
       assigneeHandle: assignee.handle,
       assigneeDisplayName: assignee.displayName,
@@ -767,7 +788,7 @@ export async function listCompletionCounts(input: {
     .from(tasks)
     .where(
       and(
-        eq(tasks.assigneeId, input.userId),
+        assignedTo(input.userId),
         eq(tasks.status, "DONE"),
         isNotNull(tasks.completedAt),
         gte(tasks.completedAt, rangeStart),

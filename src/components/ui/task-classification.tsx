@@ -47,10 +47,12 @@ export const taskPriorityOptions = Object.entries(priorityPresentation).map(
  * Side effects: None.
  */
 export function TaskClassification({
+  compact = false,
   taskType,
   priority,
   className,
 }: {
+  compact?: boolean;
   taskType: TaskType;
   priority: TaskPriority;
   className?: string;
@@ -71,17 +73,23 @@ export function TaskClassification({
         )}
       >
         <TypeIcon className="size-3" aria-hidden="true" />
-        {type.label}
+        <span className={compact ? "board-type-label" : undefined}>{type.label}</span>
       </span>
       {priority !== "NONE" ? (
         <span
+          title={priorityView.label}
           className={cn(
             "inline-flex items-center gap-1 rounded-md border border-current/25 px-2 py-1 text-[11px] font-semibold",
             priorityView.className,
+            compact && "px-1.5",
           )}
         >
           <Flag className="size-3" aria-hidden="true" />
-          {priorityView.label}
+          {compact ? (
+            <span className="sr-only">{priorityView.label}</span>
+          ) : (
+            priorityView.label
+          )}
         </span>
       ) : null}
     </span>

@@ -1,3 +1,4 @@
+import { adminField } from "./assignment-fields";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { AppError } from "@/lib/api/errors";
 import {
@@ -21,6 +22,7 @@ export async function lockRewardAccess(
   const [row] = await tx
     .select({
       role: projectMemberships.role,
+      isAppAdmin: adminField,
       budgetToman: projects.budgetToman,
       archivedAt: projects.archivedAt,
     })
@@ -280,6 +282,8 @@ export async function readTaskReward(project: string, task: string) {
   return {
     title: row.contract.title,
     group: !row.contract.perTask,
+    version: row.contract.version,
+    editable: row.contract.perTask && !row.entry && row.contract.status === "ACTIVE",
     allocated: row.contract.allocations?.[task] ?? row.contract.amountToman,
     earned: row.entry
       ? row.entry.amountToman + row.delta

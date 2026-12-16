@@ -1,3 +1,4 @@
+import { collaboratorFields, assignedTo } from "./assignment-fields";
 import {
   and,
   desc,
@@ -88,7 +89,7 @@ export async function listTaskHistory(input: {
   const visibility = or(
     and(
       isNull(tasks.projectId),
-      or(eq(tasks.createdBy, input.userId), eq(tasks.assigneeId, input.userId)),
+      or(eq(tasks.createdBy, input.userId), assignedTo(input.userId)),
     ),
     and(isNotNull(tasks.projectId), isNotNull(projectMemberships.userId)),
   );
@@ -110,6 +111,7 @@ export async function listTaskHistory(input: {
       createdByHandle: creator.handle,
       createdByDisplayName: creator.displayName,
       createdByAvatarPath: creator.avatarPath,
+      ...collaboratorFields,
       assigneeId: tasks.assigneeId,
       assigneeHandle: assignee.handle,
       assigneeDisplayName: assignee.displayName,
@@ -253,9 +255,7 @@ export async function listProjectArchivedTasks(input: {
   const filterConditions = input.filters
     ? and(
         input.filters.priority ? eq(tasks.priority, input.filters.priority) : undefined,
-        input.filters.assigneeId
-          ? eq(tasks.assigneeId, input.filters.assigneeId)
-          : undefined,
+        input.filters.assigneeId ? assignedTo(input.filters.assigneeId) : undefined,
         input.filters.completedFrom
           ? gte(tasks.completedAt, new Date(input.filters.completedFrom))
           : undefined,
@@ -280,6 +280,7 @@ export async function listProjectArchivedTasks(input: {
       createdByHandle: creator.handle,
       createdByDisplayName: creator.displayName,
       createdByAvatarPath: creator.avatarPath,
+      ...collaboratorFields,
       assigneeId: tasks.assigneeId,
       assigneeHandle: assignee.handle,
       assigneeDisplayName: assignee.displayName,

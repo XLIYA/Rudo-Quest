@@ -93,7 +93,8 @@ async function lockAttachmentParent(tx: DbExecutor, taskId: string, userId: stri
       access.archived ||
       !(
         isProjectManager(access.role) ||
-        (access.role === "MEMBER" && task.assigneeId === userId)
+        (access.role === "MEMBER" &&
+          (task.assigneeId === userId || task.additionalAssigneeIds.includes(userId)))
       )
     )
       throw new AppError("FORBIDDEN", 403, "Cannot manage attachments.");

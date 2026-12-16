@@ -444,21 +444,25 @@ export async function countDueTasksForUsersOnDate(
   if (userIds.length === 0) return new Map();
   const rows = await getDb()
     .select({
-      userId: tasks.assigneeId,
+      userId: profiles.id,
       count: sql<number>`count(*)::int`,
     })
     .from(tasks)
+    .innerJoin(
+      profiles,
+      sql`${profiles.id}=${tasks.assigneeId} or ${profiles.id}=any(${tasks.additionalAssigneeIds})`,
+    )
     .leftJoin(projects, eq(tasks.projectId, projects.id))
     .leftJoin(
       projectMemberships,
       and(
         eq(projectMemberships.projectId, tasks.projectId),
-        eq(projectMemberships.userId, tasks.assigneeId),
+        eq(projectMemberships.userId, profiles.id),
       ),
     )
     .where(
       and(
-        inArray(tasks.assigneeId, userIds),
+        inArray(profiles.id, userIds),
         eq(tasks.scheduledDate, date),
         ne(tasks.status, "DONE"),
         isNull(tasks.archivedAt),
@@ -468,7 +472,7 @@ export async function countDueTasksForUsersOnDate(
         ),
       ),
     )
-    .groupBy(tasks.assigneeId);
+    .groupBy(profiles.id);
   return new Map(
     rows.flatMap((row) =>
       row.userId ? ([[row.userId, Number(row.count)]] as const) : [],

@@ -172,6 +172,7 @@ export type ProjectSummary = {
   colorKey: ProjectColorKey;
   timeZone: string;
   role: ProjectRole;
+  isAppAdmin?: boolean;
   completedCount?: number;
   overdueCount?: number;
   reviewCount?: number;
@@ -190,6 +191,8 @@ export type TaskDto = {
   projectId: string | null;
   createdBy: ProfileSummary;
   assignee: ProfileSummary | null;
+  assignees?: ProfileSummary[];
+  projectArchived?: boolean;
   title: string;
   description: string | null;
   iconKey: ProjectIconKey | null;
@@ -219,6 +222,7 @@ export type TaskDto = {
     canTransition: boolean;
     canApprove?: boolean;
     canArchive: boolean;
+    canDelete?: boolean;
     canAssign: boolean;
   };
   project: {

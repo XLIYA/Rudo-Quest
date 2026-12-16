@@ -27,9 +27,6 @@ export function TaskDifficulty({ value }: { value: number }) {
           />
         ))}
       </span>
-      <span aria-hidden="true" className="font-mono text-[10px]">
-        {value}/5
-      </span>
     </span>
   );
 }

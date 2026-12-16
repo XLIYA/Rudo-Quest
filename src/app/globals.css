@@ -773,3 +773,17 @@ body:has([data-app-content]) {
   border-color: var(--error);
   background-color: var(--error-soft);
 }
+
+@container (max-width: 13rem) {
+  .board-metadata .board-type-label {
+    display: none;
+  }
+}
+@container (max-width: 10rem) {
+  .board-metadata time svg {
+    display: none;
+  }
+  .board-metadata [aria-label*="priority"] > span {
+    padding-inline: 0.25rem;
+  }
+}

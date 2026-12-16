@@ -43,7 +43,7 @@ const rows = () =>
 describe("project reward contracts", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    repo.lockRewardAccess.mockResolvedValue({ role: "ADMIN", archivedAt: null });
+    repo.lockRewardAccess.mockResolvedValue({ role: "SENIOR_MANAGER", archivedAt: null });
     repo.lockRewardTasks.mockResolvedValue(rows());
     repo.insertTaskReward.mockResolvedValue("reward");
     repo.lockTaskReward.mockResolvedValue({
@@ -54,6 +54,16 @@ describe("project reward contracts", () => {
       deadline: new Date(input.deadline),
     });
   });
+  it.each(["OWNER", "ADMIN", "MEMBER", "VIEWER"])(
+    "blocks project-wide creation for %s",
+    async (role) => {
+      repo.lockRewardAccess.mockResolvedValue({ role, archivedAt: null });
+      await expect(createTaskReward("actor", "project", input)).rejects.toMatchObject({
+        status: 403,
+      });
+      expect(repo.insertTaskReward).not.toHaveBeenCalled();
+    },
+  );
   it("creates one total and activity event for the selected versions", async () => {
     await expect(createTaskReward("admin", "project", input)).resolves.toEqual({
       id: "reward",
@@ -88,7 +98,10 @@ describe("project reward contracts", () => {
         deadline: "2000-01-01T00:00:00Z",
       }),
     ).rejects.toMatchObject({ status: 400 });
-    repo.lockRewardAccess.mockResolvedValue({ role: "OWNER", archivedAt: new Date() });
+    repo.lockRewardAccess.mockResolvedValue({
+      role: "SENIOR_MANAGER",
+      archivedAt: new Date(),
+    });
     await expect(createTaskReward("admin", "project", input)).rejects.toMatchObject({
       status: 409,
     });

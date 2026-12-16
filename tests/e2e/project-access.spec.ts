@@ -1,0 +1,166 @@
+import { createClient } from "@supabase/supabase-js";
+import { Pool } from "pg";
+import { expect, test } from "./fixtures";
+test("enforces project access, shared assignments, reversals and permanent deletion", async ({
+  page,
+  browser,
+  baseURL,
+}, info) => {
+  const dsn = process.env.DATABASE_URL,
+    url = process.env.NEXT_PUBLIC_SUPABASE_URL,
+    key = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const email = process.env.SEED_ADMIN_EMAIL,
+    password = process.env.SEED_ADMIN_PASSWORD;
+  test.skip(
+    info.project.name !== "chromium" ||
+      !email ||
+      !password ||
+      !key ||
+      ![dsn, url, baseURL].every(
+        (s) => s && ["127.0.0.1", "localhost"].includes(new URL(s).hostname),
+      ),
+    "Requires isolated local Supabase.",
+  );
+  const admin = createClient(url!, key!, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    }),
+    pool = new Pool({ connectionString: dsn }),
+    headers = { origin: new URL(baseURL!).origin };
+  const temp = crypto.randomUUID(),
+    member = { email: temp + "@example.test", password: temp + "Pass!" };
+  const result = await admin.auth.admin.createUser({
+    ...member,
+    email_confirm: true,
+    user_metadata: { name: "QA member", time_zone: "UTC" },
+  });
+  const id = result.data.user!.id;
+  const ctx = await browser.newContext({ baseURL });
+  let project = "";
+  try {
+    for (const [request, data] of [
+      [page.request, { email, password }],
+      [ctx.request, member],
+    ] as const)
+      expect((await request.post("/api/auth/signin", { headers, data })).status()).toBe(
+        200,
+      );
+    const created = await page.request.post("/api/projects", {
+      headers,
+      data: {
+        title: "Role QA " + temp,
+        iconKey: "Rocket",
+        colorKey: "orange",
+        timeZone: "UTC",
+      },
+    });
+    expect(created.status()).toBe(201);
+    project = (await created.json()).data.id;
+    const p = "/api/projects/" + project;
+    const owner = (
+      await pool.query("select owner_id from projects where id=$1", [project])
+    ).rows[0].owner_id;
+    await pool.query(
+      "insert into project_memberships(project_id,user_id,role) values($1,$2,'MEMBER')",
+      [project, id],
+    );
+    const res = await page.request.post("/api/tasks", {
+      headers,
+      data: {
+        projectId: project,
+        title: "Shared task",
+        scheduledDate: "2026-12-16",
+        scheduledTimeZone: "UTC",
+        assigneeId: owner,
+        additionalAssigneeIds: [id],
+      },
+    });
+    expect(res.status()).toBe(201);
+    const task = (await res.json()).data,
+      t = "/api/tasks/" + task.id;
+    expect(task.assignees.map((a: { id: string }) => a.id)).toEqual([owner, id]);
+    const read = async () => (await (await ctx.request.get(t)).json()).data;
+    const move = async (status: string, request = ctx.request) => {
+      const response = await request.post(t + "/move", {
+        headers,
+        data: { status, version: (await read()).version },
+      });
+      expect(response.status()).toBe(200);
+      expect((await read()).status).toBe(status);
+    };
+    for (const status of [
+      "IN_PROGRESS",
+      "TODO",
+      "IN_PROGRESS",
+      "PENDING_REVIEW",
+      "IN_PROGRESS",
+      "PENDING_REVIEW",
+      "TODO",
+    ])
+      await move(status);
+    const contract = {
+      title: "Task bonus",
+      deadline: new Date(Date.now() + 86400000).toISOString(),
+      perTask: true,
+      amountToman: 100,
+      tasks: [{ id: task.id, version: (await read()).version }],
+    };
+    expect(
+      (await ctx.request.post(p + "/rewards", { headers, data: contract })).status(),
+    ).toBe(403);
+    expect(
+      (await ctx.request.post(t + "/reward", { headers, data: contract })).status(),
+    ).toBe(200);
+    const data = {
+      action: "allocate",
+      rewardId: (await read()).rewardId,
+      taskId: task.id,
+      amount: 200,
+      version: 1,
+    };
+    expect(
+      (await ctx.request.patch(p + "/rewards/ledger", { headers, data })).status(),
+    ).toBe(200);
+    expect(
+      (await ctx.request.patch(p + "/rewards/ledger", { headers, data })).status(),
+    ).toBe(409);
+    expect((await ctx.request.delete(p, { headers })).status()).toBe(403);
+    expect((await ctx.request.delete(p + "?permanent=true", { headers })).status()).toBe(
+      403,
+    );
+    const remove = async () =>
+      ctx.request.delete(t + "?permanent=true", {
+        headers,
+        data: { version: (await read()).version },
+      });
+    expect((await remove()).status()).toBe(403);
+    await move("PENDING_REVIEW");
+    await move("DONE", page.request);
+    await move("IN_PROGRESS", page.request);
+    expect(
+      (
+        await ctx.request.delete(t, {
+          headers,
+          data: { version: (await read()).version },
+        })
+      ).status(),
+    ).toBe(200);
+    await pool.query(
+      "update project_memberships set role='SENIOR_MANAGER' where project_id=$1 and user_id=$2",
+      [project, id],
+    );
+    expect((await remove()).status()).toBe(200);
+    expect((await ctx.request.get(t)).status()).toBe(404);
+    expect((await ctx.request.delete(p, { headers })).status()).toBe(200);
+    expect((await ctx.request.delete(p + "?permanent=true", { headers })).status()).toBe(
+      200,
+    );
+    expect(
+      (await pool.query("select id from projects where id=$1", [project])).rowCount,
+    ).toBe(0);
+  } finally {
+    if (project) await pool.query("delete from projects where id=$1", [project]);
+    await ctx.close();
+    await admin.auth.admin.deleteUser(id);
+    await pool.end();
+  }
+});

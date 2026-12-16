@@ -1,3 +1,4 @@
+import { assignedTo } from "./assignment-fields";
 import { executiveRoles } from "@/lib/project-roles";
 import { alias } from "drizzle-orm/pg-core";
 import { and, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
@@ -108,11 +109,15 @@ export async function executiveWorkload(
   filters: { projectId?: string; actorId?: string; from?: string; to?: string },
 ) {
   const tasks = taskTable;
+  const secondary = filters.actorId
+    ? sql<boolean>`false`
+    : sql<boolean>`coalesce(${profiles.id}<>${tasks.assigneeId},false)`;
   return getDb()
     .select({
       projectId: projects.id,
       project: projects.title,
-      memberId: tasks.assigneeId,
+      memberId: profiles.id,
+      secondary,
       member: profiles.displayName,
       total: sql<number>`count(${tasks.id}) filter(where ${tasks.archivedAt} is null)::int`,
       completed: sql<number>`count(*) filter(where ${tasks.archivedAt} is null and ${tasks.status}='DONE')::int`,
@@ -128,12 +133,17 @@ export async function executiveWorkload(
       and(
         eq(tasks.projectId, projects.id),
         isNull(tasks.parentTaskId),
-        filters.actorId ? eq(tasks.assigneeId, filters.actorId) : undefined,
+        filters.actorId ? assignedTo(filters.actorId) : undefined,
         filters.from ? gte(tasks.createdAt, new Date(filters.from)) : undefined,
         filters.to ? lte(tasks.createdAt, new Date(filters.to)) : undefined,
       ),
     )
-    .leftJoin(profiles, eq(profiles.id, tasks.assigneeId))
+    .leftJoin(
+      profiles,
+      filters.actorId
+        ? sql`${profiles.id}=${filters.actorId} and ${tasks.id} is not null`
+        : sql`${profiles.id}=${tasks.assigneeId} or ${profiles.id}=any(${tasks.additionalAssigneeIds})`,
+    )
     .where(
       and(
         eq(projectMemberships.userId, userId),
@@ -141,7 +151,12 @@ export async function executiveWorkload(
         filters.projectId ? eq(projects.id, filters.projectId) : undefined,
       ),
     )
-    .groupBy(projects.id, tasks.assigneeId, profiles.displayName)
+    .groupBy(
+      projects.id,
+      profiles.id,
+      profiles.displayName,
+      ...(filters.actorId ? [] : [secondary]),
+    )
     .orderBy(projects.title, profiles.displayName);
 }
 

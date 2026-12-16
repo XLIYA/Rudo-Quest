@@ -71,7 +71,9 @@ export function TaskSummary({
           <UserRound className="size-4 shrink-0" />
         )}
         <BidiText className="truncate">
-          {task.assignee?.displayName ?? "Unassigned"}
+          {task.assignees?.map((a) => a.displayName).join(", ") ||
+            task.assignee?.displayName ||
+            "Unassigned"}
         </BidiText>
       </span>
       <span

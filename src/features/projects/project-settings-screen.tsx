@@ -136,6 +136,7 @@ export function ProjectSettingsScreen({
           displayName: string;
           avatarUrl: string | null;
           role: ProjectRole;
+          isAppAdmin?: boolean;
         }[]
       >(`/api/projects/${projectId}/members`, signal),
     enabled: !!projectId,
@@ -179,9 +180,14 @@ export function ProjectSettingsScreen({
   });
 
   const archiveProject = useMutation({
-    mutationFn: () => apiMutation("delete", `/api/projects/${projectId}`),
-    onSuccess: () => {
-      AppToast("Project archived", "success");
+    mutationFn: (permanent: boolean) =>
+      apiMutation(
+        "delete",
+        `/api/projects/${projectId}${permanent ? "?permanent=true" : ""}`,
+      ),
+    onSuccess: (_, permanent) => {
+      void queryClient.invalidateQueries();
+      AppToast(permanent ? "Project deleted" : "Project archived", "success");
       router.push("/projects");
     },
     onError: (error) => AppToast(normalizeApiClientError(error).message, "error"),
@@ -336,7 +342,7 @@ export function ProjectSettingsScreen({
   const [inviteUserId, setInviteUserId] = useState<string | null>(null);
   const [inviteRole, setInviteRole] = useState<Exclude<ProjectRole, "OWNER">>("MEMBER");
   const [confirmAction, setConfirmAction] = useState<{
-    type: "archive" | "disconnect" | "remove" | "revoke" | "transfer";
+    type: "delete" | "archive" | "disconnect" | "remove" | "revoke" | "transfer";
     id?: string;
     label: string;
   } | null>(null);
@@ -467,11 +473,11 @@ export function ProjectSettingsScreen({
   }
 
   const projectData = project.data;
-  const isOwner = projectData.role === "OWNER";
+  const isOwner = projectData.role === "OWNER" || Boolean(projectData.isAppAdmin);
   const isAdmin = isProjectManager(projectData.role);
   const canManageMembers = isAdmin && !projectData.archivedAt;
   const roleOptions = projectRoles
-    .filter((role) => canManageRole(projectData.role, role))
+    .filter((role) => canManageRole(isOwner ? "OWNER" : projectData.role, role))
     .map((role) => ({ value: role, label: projectRoleLabels[role] }));
 
   return (
@@ -679,7 +685,7 @@ export function ProjectSettingsScreen({
           {isAdmin && (
             <AppPanel
               title="Members"
-              description="Owners and senior managers can view reports and reopen completed tasks. Only the owner can appoint managers."
+              description="Project managers and senior managers can view reports and reopen completed tasks. Only the project manager can appoint managers."
             >
               {members.isLoading ? <AppSkeleton className="h-32" /> : null}
               {members.isError ? (
@@ -695,7 +701,8 @@ export function ProjectSettingsScreen({
                     const canChangeRole =
                       canManageMembers &&
                       !isCurrentUser &&
-                      canManageRole(projectData.role, member.role);
+                      !member.isAppAdmin &&
+                      canManageRole(isOwner ? "OWNER" : projectData.role, member.role);
                     const canRemove = canChangeRole;
                     return (
                       <div
@@ -732,6 +739,10 @@ export function ProjectSettingsScreen({
                                 options={roleOptions}
                                 disabled={changeMemberRole.isPending}
                               />
+                            ) : member.isAppAdmin ? (
+                              <span className="neo-tile px-2 py-1 text-xs text-brand">
+                                App administrator
+                              </span>
                             ) : (
                               <RoleBadge role={member.role} />
                             )}
@@ -771,11 +782,12 @@ export function ProjectSettingsScreen({
           {isOwner && members.data?.length ? (
             <AppPanel title="Ownership transfer">
               <p className="mb-3 text-sm text-text-secondary">
-                Transfer ownership to an active member. You will remain an administrator.
+                The new project manager takes over the project. The previous manager
+                retains administrative access.
               </p>
               <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
                 <AppSelect
-                  label="New owner"
+                  label="New project manager"
                   value={transferTarget}
                   onValueChange={setTransferTarget}
                   options={members.data
@@ -905,35 +917,49 @@ export function ProjectSettingsScreen({
               ) : null}
             </AppPanel>
           )}
-
-          {isOwner ? (
-            <AppPanel title="Danger zone">
-              {projectData.archivedAt ? (
-                <AppEmptyState
-                  title="Project archived"
-                  description="This project is hidden from active lists while its tasks and history remain preserved."
-                />
-              ) : (
-                <DangerZoneItem
-                  label="Archive project"
-                  description="Hide this project from active lists while preserving its tasks and history."
-                  action={
-                    <AppButton
-                      variant="danger"
-                      disabled={archiveProject.isPending}
-                      onClick={() =>
-                        setConfirmAction({ type: "archive", label: projectData.title })
-                      }
-                    >
-                      {archiveProject.isPending ? "Archiving…" : "Archive project"}
-                    </AppButton>
-                  }
-                />
-              )}
-            </AppPanel>
-          ) : null}
         </div>
       </fieldset>
+      {isOwner || projectData.role === "SENIOR_MANAGER" ? (
+        <AppPanel title="Danger zone">
+          {projectData.archivedAt ? (
+            <AppEmptyState
+              title="Project archived"
+              description="This project is hidden from active lists while its tasks and history remain preserved."
+            />
+          ) : (
+            <DangerZoneItem
+              label="Archive project"
+              description="Hide this project from active lists while preserving its tasks and history."
+              action={
+                <AppButton
+                  variant="danger"
+                  disabled={!online || archiveProject.isPending}
+                  onClick={() =>
+                    setConfirmAction({ type: "archive", label: projectData.title })
+                  }
+                >
+                  {archiveProject.isPending ? "Archiving…" : "Archive project"}
+                </AppButton>
+              }
+            />
+          )}
+          <DangerZoneItem
+            label="Delete project"
+            description="Permanently remove this project, its tasks, files and reward history."
+            action={
+              <AppButton
+                variant="danger"
+                disabled={!online || archiveProject.isPending}
+                onClick={() =>
+                  setConfirmAction({ type: "delete", label: projectData.title })
+                }
+              >
+                Delete project
+              </AppButton>
+            }
+          />
+        </AppPanel>
+      ) : null}
 
       {/* Connect GitHub Dialog */}
       <AppDialog
@@ -1102,22 +1128,27 @@ export function ProjectSettingsScreen({
             : "Confirm project change"
         }
         description={
-          confirmAction?.type === "archive"
-            ? `Archive ${confirmAction.label}? Its tasks and history will be preserved.`
-            : confirmAction?.type === "transfer"
-              ? `Transfer ownership to ${confirmAction.label}? This cannot be undone from this dialog.`
-              : `Confirm this action for ${confirmAction?.label ?? "the selected item"}.`
+          confirmAction?.type === "delete"
+            ? `Permanently delete ${confirmAction.label} and all tasks, attachments and rewards? This cannot be undone.`
+            : confirmAction?.type === "archive"
+              ? `Archive ${confirmAction.label}? Its tasks and history will be preserved.`
+              : confirmAction?.type === "transfer"
+                ? `Transfer ownership to ${confirmAction.label}? This cannot be undone from this dialog.`
+                : `Confirm this action for ${confirmAction?.label ?? "the selected item"}.`
         }
         confirmLabel={
-          confirmAction?.type === "archive"
-            ? "Archive project"
-            : confirmAction?.type === "transfer"
-              ? "Transfer ownership"
-              : "Confirm"
+          confirmAction?.type === "delete"
+            ? "Delete project"
+            : confirmAction?.type === "archive"
+              ? "Archive project"
+              : confirmAction?.type === "transfer"
+                ? "Transfer ownership"
+                : "Confirm"
         }
         onConfirm={() => {
           if (!confirmAction) return;
-          if (confirmAction.type === "archive") archiveProject.mutate();
+          if (confirmAction.type === "archive" || confirmAction.type === "delete")
+            archiveProject.mutate(confirmAction.type === "delete");
           if (confirmAction.type === "disconnect" && confirmAction.id)
             disconnectGithub.mutate(Number(confirmAction.id));
           if (confirmAction.type === "remove" && confirmAction.id)

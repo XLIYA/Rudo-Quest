@@ -42,7 +42,8 @@ export function StorySubtasks({ story, offline, onOpenTask }: StorySubtasksProps
   const [difficulty, setDifficulty] = useState(1);
   const [priority, setPriority] = useState<TaskPriority>("NONE");
   const [scheduledDate, setScheduledDate] = useState(story.scheduledDate);
-  const [assigneeId, setAssigneeId] = useState<string | null>(null);
+  const [people, setPeople] = useState<import("@/types/domain").ProfileSummary[]>([]);
+  const assigneeId = people[0]?.id ?? null;
   const total = subtasks.data?.length ?? story.subtaskTotal;
   const completed =
     subtasks.data?.filter((task) => task.status === "DONE").length ??
@@ -60,13 +61,16 @@ export function StorySubtasks({ story, offline, onOpenTask }: StorySubtasksProps
         difficulty,
         scheduledDate,
         assigneeId,
+        ...(people.length > 1
+          ? { additionalAssigneeIds: people.slice(1).map((a) => a.id) }
+          : {}),
       });
       setTitle("");
       setTaskType("TASK");
       setPriority("NONE");
       setDifficulty(1);
       setScheduledDate(story.scheduledDate);
-      setAssigneeId(null);
+      setPeople([]);
       setCreating(false);
     } catch {
       // The mutation hook owns error copy; retain the child draft for correction/retry.
@@ -164,7 +168,9 @@ export function StorySubtasks({ story, offline, onOpenTask }: StorySubtasksProps
             value={assigneeId}
             currentAssignee={null}
             projectId={story.projectId}
-            onChange={(value) => setAssigneeId(value)}
+            selected={people}
+            onSelectMany={setPeople}
+            onChange={(_, p) => setPeople(p ? [p] : [])}
             disabled={offline || createSubtask.isPending}
           />
           <div className="flex justify-end sm:col-span-2">

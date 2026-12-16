@@ -8,18 +8,21 @@ const dbMock = vi.hoisted(() => {
   const query: {
     select: ReturnType<typeof vi.fn>;
     from: ReturnType<typeof vi.fn>;
+    innerJoin: ReturnType<typeof vi.fn>;
     leftJoin: ReturnType<typeof vi.fn>;
     where: ReturnType<typeof vi.fn>;
     groupBy: ReturnType<typeof vi.fn>;
   } = {
     select: vi.fn(),
     from: vi.fn(),
+    innerJoin: vi.fn(),
     leftJoin: vi.fn(),
     where: vi.fn(),
     groupBy: vi.fn(),
   };
   query.select.mockReturnValue(query);
   query.from.mockReturnValue(query);
+  query.innerJoin.mockReturnValue(query);
   query.leftJoin.mockReturnValue(query);
   query.where.mockImplementation((predicate: unknown) => {
     captured.wherePredicate = predicate;
@@ -71,6 +74,9 @@ describe("notification repository", () => {
   it("excludes completed tasks from daily due counts", async () => {
     await expect(countDueTasksForDate("user-1", "2026-07-10")).resolves.toBe(1);
 
+    expect(collectPredicateTokens(dbMock.query.innerJoin.mock.calls[0]?.[1])).toContain(
+      "=any(",
+    );
     const tokens = collectPredicateTokens(dbMock.captured.wherePredicate);
     expect(tokens).toContain(" <> ");
     expect(tokens).toContain("PARAM:DONE");

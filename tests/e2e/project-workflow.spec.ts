@@ -113,6 +113,18 @@ test("project reorder, audit, graph and private voice round trip", async ({
     const data = (await report.json()).data;
     expect(data.workload[0]).toMatchObject({ total: 3, overdue: 1 });
     expect(data.activity.items[0].taskId).toBe(ids[2]);
+    if (!mobile) {
+      for (const title of ["In progress", "Pending review", "To do"]) {
+        const target = page
+          .getByRole("heading", { name: title, exact: true })
+          .locator("xpath=ancestor::section[1]");
+        const response = moved();
+        await third.dragTo(target, { targetPosition: { x: 65, y: 30 } });
+        expect((await response).status()).toBe(200);
+        await expect(target).toContainText("Third task");
+        await expect(third).toHaveAttribute("draggable", "true");
+      }
+    }
     await page.getByText("Filter and sort", { exact: true }).click();
     await page.getByRole("combobox", { name: "Deadline", exact: true }).click();
     await page.getByRole("option", { name: "Overdue", exact: true }).click();
@@ -135,6 +147,18 @@ test("project reorder, audit, graph and private voice round trip", async ({
     const details = page.getByRole("dialog", { name: "Task details" });
     const projectField = details.getByRole("combobox", { name: "Project", exact: true });
     await expect(projectField).toContainText(name);
+    for (const label of ["In progress", "To do"]) {
+      const field = details.getByRole("combobox", { name: "Task status" });
+      await field.click();
+      const changed = page.waitForResponse(
+        (r) =>
+          r.request().method() === "POST" &&
+          r.url().endsWith("/tasks/" + ids[1] + "/move"),
+      );
+      await page.getByRole("option", { name: label, exact: true }).click();
+      expect((await changed).status()).toBe(200);
+      await expect(field).toContainText(label);
+    }
     const titleField = details.getByRole("textbox", { name: "Title", exact: true });
     await titleField.fill(
       "\u0628\u0631\u0631\u0633\u06cc API v2 \u0628\u0631\u0627\u06cc \u0645\u0648\u0628\u0627\u06cc\u0644",

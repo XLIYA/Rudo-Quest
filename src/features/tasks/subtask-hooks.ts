@@ -33,6 +33,7 @@ export function useCreateSubtask(story: TaskDto) {
       title: string;
       description?: string | null;
       assigneeId?: string | null;
+      additionalAssigneeIds?: string[];
       taskType?: Exclude<TaskType, "STORY">;
       priority?: TaskPriority;
       difficulty?: number;

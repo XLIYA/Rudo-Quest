@@ -35,6 +35,7 @@ type Member = {
   member: string | null;
 };
 type Group = Member & {
+  secondary?: boolean;
   total: number;
   completed: number;
   active: number;
@@ -45,14 +46,31 @@ type Group = Member & {
 type Report = { workload: Group[]; members: Member[]; activity: ActivityPageDto };
 
 function summarize(rows: Group[]) {
-  const groups = new Map<string, { total: Group; team: Group[] }>();
+  const groups = new Map<
+    string,
+    { total: Group; team: Group[]; members: Map<string | null, Group> }
+  >();
   for (const row of rows) {
-    const group = groups.get(row.projectId);
-    if (!group) {
-      groups.set(row.projectId, { total: { ...row }, team: [row] });
-      continue;
+    const empty = {
+      ...row,
+      total: 0,
+      completed: 0,
+      active: 0,
+      review: 0,
+      overdue: 0,
+      archived: 0,
+    };
+    const group = groups.get(row.projectId) ?? {
+      total: { ...empty },
+      team: [] as Group[],
+      members: new Map<string | null, Group>(),
+    };
+    groups.set(row.projectId, group);
+    const member = group.members.get(row.memberId) ?? empty;
+    if (!group.members.has(row.memberId)) {
+      group.members.set(row.memberId, member);
+      group.team.push(member);
     }
-    group.team.push(row);
     for (const key of [
       "total",
       "completed",
@@ -60,8 +78,10 @@ function summarize(rows: Group[]) {
       "review",
       "overdue",
       "archived",
-    ] as const)
-      group.total[key] += row[key];
+    ] as const) {
+      member[key] += row[key];
+      if (!row.secondary) group.total[key] += row[key];
+    }
   }
   return Array.from(groups.values()).sort(
     (a, b) =>
@@ -203,7 +223,7 @@ export function ExecutiveDashboard({
   );
   const ordered = summarize(rows);
   const sum = (field: "total" | "completed" | "review" | "overdue") =>
-    rows.reduce((total, row) => total + row[field], 0);
+    ordered.reduce((total, group) => total + group.total[field], 0);
   const events = query.data?.pages.flatMap((page) => page.activity.items) ?? [];
   const isFiltered = Object.values(filters).some(Boolean);
   return (
@@ -278,7 +298,7 @@ export function ExecutiveDashboard({
       ) : !rows.length ? (
         <AppEmptyState
           title="No managed projects"
-          description="This report is available to project owners and senior managers."
+          description="This report is available to project managers and senior managers."
         />
       ) : (
         <>

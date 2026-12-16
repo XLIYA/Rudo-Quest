@@ -41,7 +41,8 @@ export function TaskCreateSheet({
   const [scheduledDate, setScheduledDate] = useState(initialScheduledDate);
   const [deadline, setDeadline] = useState("");
   const [scheduledTime, setScheduledTime] = useState<string | null>(null);
-  const [assigneeId, setAssigneeId] = useState<string | null>(null);
+  const [people, setPeople] = useState<import("@/types/domain").ProfileSummary[]>([]);
+  const assigneeId = people[0]?.id ?? null;
   const [taskType, setTaskType] = useState<TaskType>("TASK");
   const [difficulty, setDifficulty] = useState(1);
   const [priority, setPriority] = useState<TaskPriority>("NONE");
@@ -61,6 +62,9 @@ export function TaskCreateSheet({
         deadlineAt: deadline ? new Date(deadline).toISOString() : null,
         projectId: project.id,
         assigneeId,
+        ...(people.length > 1
+          ? { additionalAssigneeIds: people.slice(1).map((a) => a.id) }
+          : {}),
         taskType,
         priority,
         difficulty,
@@ -100,7 +104,9 @@ export function TaskCreateSheet({
             value={assigneeId}
             currentAssignee={null}
             projectId={project.id}
-            onChange={(value) => setAssigneeId(value)}
+            selected={people}
+            onSelectMany={setPeople}
+            onChange={(_, p) => setPeople(p ? [p] : [])}
             disabled={offline || createTask.isPending}
           />
           <TaskPlanFields

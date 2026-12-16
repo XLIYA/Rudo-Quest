@@ -1,6 +1,6 @@
 import type { ProjectRole } from "@/types/domain";
 export const projectRoleLabels: Record<ProjectRole, string> = {
-  OWNER: "Owner",
+  OWNER: "Project manager",
   SENIOR_MANAGER: "Senior manager",
   ADMIN: "Admin",
   MEMBER: "Member",

@@ -1,4 +1,6 @@
 "use client";
+import { splitCompletions } from "./board-filters";
+import { ChevronUp, ChevronDown } from "lucide-react";
 
 import { hasExecutiveAccess, isProjectManager } from "@/lib/project-roles";
 import { AppSwitcher } from "@/components/ui/app-switcher";
@@ -119,7 +121,7 @@ export function ProjectDetailScreen() {
         `/api/tasks/week?weekStart=${weekStart}&projectId=${projectId}`,
         signal,
       ),
-    enabled: Boolean(project.data),
+    enabled: Boolean(projectId),
   });
   const members = useQuery({
     queryKey: queryKeys.projectMembers(projectId),
@@ -128,7 +130,7 @@ export function ProjectDetailScreen() {
         `/api/projects/${projectId}/members`,
         signal,
       ),
-    enabled: Boolean(project.data),
+    enabled: Boolean(projectId),
   });
   const [tab, setTab] = useState("Completed");
   const [activityFilters, setActivityFilters] = useState(emptyActivityFilters);
@@ -182,18 +184,15 @@ export function ProjectDetailScreen() {
     () => activity.data?.pages.flatMap((page) => page.items) ?? [],
     [activity.data],
   );
-  const completedTasks = useMemo(
-    () => filtered.filter((task) => task.status === "DONE"),
-    [filtered],
+  const { board: boardTasks, history: completedTasks } = useMemo(
+    () => splitCompletions(filtered, now),
+    [filtered, now],
   );
   const missedTasks = useMemo(
     () => filtered.filter((t) => overdue(t, now)),
     [filtered, now],
   );
-  const boardTasks = useMemo(
-    () => filtered.filter((t) => t.status !== "DONE"),
-    [filtered],
-  );
+
   const visibleTasks = view === "Board" ? boardTasks : filtered;
   const checklistTotal = visibleTasks.reduce((s, t) => s + t.subtaskTotal, 0);
   if (project.isLoading)
@@ -229,17 +228,18 @@ export function ProjectDetailScreen() {
           />
         </div>
         <div className="col-span-2 flex flex-wrap items-center justify-start gap-2 max-[365px]:gap-1 max-[365px]:[&>button]:gap-1 max-[365px]:[&>button]:px-2 max-[365px]:[&>button]:text-xs sm:col-span-1 sm:justify-end">
-          {isProjectManager(project.data.role) && !project.data.archivedAt && (
-            <AppButton
-              size="sm"
-              variant="secondary"
-              disabled={!online}
-              onClick={() => setRewardOpen(true)}
-            >
-              <Gift className="size-4" />
-              Add reward
-            </AppButton>
-          )}
+          {(project.data.isAppAdmin || project.data.role === "SENIOR_MANAGER") &&
+            !project.data.archivedAt && (
+              <AppButton
+                size="sm"
+                variant="secondary"
+                disabled={!online}
+                onClick={() => setRewardOpen(true)}
+              >
+                <Gift className="size-4" />
+                Add reward
+              </AppButton>
+            )}
           {project.data.role !== "VIEWER" && !project.data.archivedAt ? (
             <AppButton onClick={() => setCreateOpen(true)}>
               <Plus className="size-4" aria-hidden="true" />
@@ -260,22 +260,25 @@ export function ProjectDetailScreen() {
           ) : null}
         </div>
       </div>
-      <ProjectProgress project={project.data} />
+      <section className="app-card min-w-0 overflow-hidden p-3 sm:p-4">
+        <ProjectProgress project={project.data} />
 
-      {hasExecutiveAccess(project.data.role) && (
-        <AppDisclosure
-          label={
-            <>
-              <ChartNoAxesCombined className="size-5 text-brand" />
-              Project management report
-            </>
-          }
-          variant="secondary"
-          triggerClassName="px-4"
-        >
-          <ExecutiveDashboard projectId={projectId} />
-        </AppDisclosure>
-      )}
+        {hasExecutiveAccess(project.data.role) && (
+          <AppDisclosure
+            label={
+              <>
+                <ChartNoAxesCombined className="size-5 text-brand" />
+                Project management report
+              </>
+            }
+            variant="ghost"
+            className="mt-3 border-t-2 border-border pt-2"
+            triggerClassName="px-2 font-bold"
+          >
+            <ExecutiveDashboard projectId={projectId} />
+          </AppDisclosure>
+        )}
+      </section>
       {project.data.archivedAt ? (
         <p className="rounded-lg border border-warning bg-warning-soft p-4 text-sm text-text-primary">
           This project is archived. Its tasks and history remain available in read-only
@@ -468,7 +471,7 @@ export function ProjectDetailScreen() {
         ) : (
           <ProjectKanban
             tasks={boardTasks}
-            completedCount={completedTasks.length}
+            completedCount={boardTasks.filter((t) => t.status === "DONE").length}
             manual={filters.sort === "manual"}
             now={now}
             disabled={!online || Boolean(project.data.archivedAt)}
@@ -681,7 +684,7 @@ const kanbanColumns: {
   {
     status: "DONE",
     title: "Completed",
-    description: "Drop a reviewed task here to approve it",
+    description: "Last 7 days · older tasks move to history",
     icon: CheckCircle2,
   },
 ];
@@ -768,7 +771,7 @@ function ProjectKanban({
             }}
             onDrop={(event) => dropTask(event, column.status)}
           >
-            <header className="mb-3 flex items-start justify-between gap-3">
+            <header className="mb-3 flex items-start justify-between gap-1.5">
               <div className="flex items-start gap-2">
                 <span className="mt-0.5 inline-flex size-7 items-center justify-center rounded-md bg-quest-soft text-quest">
                   <Icon className="size-4" aria-hidden="true" />
@@ -780,13 +783,21 @@ function ProjectKanban({
                   )}
                 </div>
               </div>
-              <span className="rounded-full bg-surface-muted px-2 py-0.5 font-mono text-xs text-text-secondary">
+              <span className="shrink-0 whitespace-nowrap rounded-full bg-surface-muted px-2 py-0.5 font-mono text-xs text-text-secondary">
                 {column.status === "DONE" ? completedCount : columnTasks.length}
               </span>
             </header>
-            <div className="grid min-w-0 grid-cols-1 content-start gap-3">
-              {columnTasks.map((task) => (
-                <div key={task.id} onDrop={(e) => dropTask(e, column.status, task.id)}>
+            <div className="grid min-w-0 max-h-[min(70dvh,52rem)] overflow-y-auto grid-cols-1 content-start gap-3 p-1 pb-2">
+              {columnTasks.map((task, index) => (
+                <div
+                  key={task.id}
+                  onDrop={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const after = e.clientY > rect.top + rect.height / 2;
+                    const next = columnTasks[index + 1];
+                    dropTask(e, column.status, after ? (next?.id ?? null) : task.id);
+                  }}
+                >
                   <KanbanTaskCard
                     late={overdue(task, now)}
                     task={task}
@@ -804,40 +815,43 @@ function ProjectKanban({
                     onOpen={() => onOpen(task)}
                     onMove={(status) => onMove(task, status)}
                   />
-                  {manual && task.permissions.canTransition && columnTasks.length > 1 && (
-                    <div className="mt-1 grid grid-cols-2 gap-1 text-xs lg:hidden">
-                      <AppButton
-                        variant="ghost"
-                        size="sm"
-                        className="min-h-11 px-1"
-                        disabled={disabled || pending || task === columnTasks[0]}
-                        onClick={() =>
-                          onMove(
-                            task,
-                            column.status,
-                            columnTasks[columnTasks.indexOf(task) - 1]?.id,
-                          )
-                        }
-                      >
-                        Move up
-                      </AppButton>
-                      <AppButton
-                        variant="ghost"
-                        size="sm"
-                        className="min-h-11 px-1"
-                        disabled={disabled || pending || task === columnTasks.at(-1)}
-                        onClick={() =>
-                          onMove(
-                            task,
-                            column.status,
-                            columnTasks[columnTasks.indexOf(task) + 2]?.id ?? null,
-                          )
-                        }
-                      >
-                        Move down
-                      </AppButton>
-                    </div>
-                  )}
+                  {manual &&
+                    task.status !== "DONE" &&
+                    task.permissions.canTransition &&
+                    columnTasks.length > 1 && (
+                      <div className="mt-1 flex justify-end gap-1 text-xs">
+                        <AppButton
+                          variant="ghost"
+                          size="sm"
+                          aria-label="Move up"
+                          title="Move up"
+                          className="size-9 min-h-9 p-0"
+                          disabled={disabled || pending || task === columnTasks[0]}
+                          onClick={() =>
+                            onMove(task, column.status, columnTasks[index - 1]?.id)
+                          }
+                        >
+                          <ChevronUp className="size-4" aria-hidden />
+                        </AppButton>
+                        <AppButton
+                          variant="ghost"
+                          size="sm"
+                          aria-label="Move down"
+                          title="Move down"
+                          className="size-9 min-h-9 p-0"
+                          disabled={disabled || pending || task === columnTasks.at(-1)}
+                          onClick={() =>
+                            onMove(
+                              task,
+                              column.status,
+                              columnTasks[index + 2]?.id ?? null,
+                            )
+                          }
+                        >
+                          <ChevronDown className="size-4" aria-hidden />
+                        </AppButton>
+                      </div>
+                    )}
                 </div>
               ))}
               {!columnTasks.length ? (
@@ -861,10 +875,9 @@ function ProjectKanban({
 }
 
 function canMoveTo(task: TaskDto, status: TaskStatus) {
-  if (task.status === status) return true;
-  if (task.status === "PENDING_REVIEW")
-    return status === "DONE" && Boolean(task.permissions.canApprove);
-  return status !== "DONE";
+  if (status === "DONE")
+    return task.status === "PENDING_REVIEW" && Boolean(task.permissions.canApprove);
+  return task.permissions.canTransition;
 }
 
 function KanbanTaskCard({
@@ -902,7 +915,7 @@ function KanbanTaskCard({
     >
       <div className="flex items-start gap-2">
         <GripVertical
-          className="mt-0.5 hidden size-4 shrink-0 text-text-tertiary sm:block sm:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+          className="mt-0.5 hidden size-4 shrink-0 text-text-tertiary 2xl:block sm:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
           aria-hidden="true"
         />
         <AppButton
@@ -926,10 +939,23 @@ function KanbanTaskCard({
               {task.description}
             </BidiText>
           ) : null}
-          <span className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
-            <TaskClassification taskType={task.taskType} priority={task.priority} />
+          <span className="board-metadata mt-2 flex min-w-0 items-center gap-1.5 [container-type:inline-size]">
+            <TaskClassification
+              compact
+              taskType={task.taskType}
+              priority={task.priority}
+            />
             <TaskDifficulty value={task.difficulty} />
-            {task.rewardId ? <span className="text-xs text-brand">Reward</span> : null}
+            <time
+              dateTime={task.scheduledDate}
+              className="ms-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] text-text-secondary"
+            >
+              <Calendar className="size-3 shrink-0" />
+              {new Date(task.scheduledDate + "T12:00:00").toLocaleDateString(undefined, {
+                month: "short",
+                day: "numeric",
+              })}
+            </time>
           </span>
         </AppButton>
       </div>
@@ -938,16 +964,8 @@ function KanbanTaskCard({
           Overdue · {new Date(task.deadlineAt!).toLocaleString()}
         </p>
       )}
-      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-text-secondary">
-        <span className="inline-flex items-center gap-1.5">
-          <Calendar className="size-3.5" aria-hidden="true" />
-          <time dateTime={task.scheduledDate}>
-            {new Date(task.scheduledDate + "T12:00:00").toLocaleDateString(undefined, {
-              month: "short",
-              day: "numeric",
-            })}
-          </time>
-        </span>
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-text-secondary empty:hidden">
+        {task.rewardId && <span className="text-xs text-brand">Reward</span>}
         {task.subtaskTotal > 0 ? (
           <span>
             {task.subtaskCompleted}/{task.subtaskTotal} subtasks
@@ -965,6 +983,7 @@ function KanbanTaskCard({
               />
               <span className="max-w-28 truncate text-[11px] text-text-secondary">
                 {task.assignee.displayName}
+                {(task.assignees?.length ?? 0) > 1 && " +" + (task.assignees!.length - 1)}
               </span>
             </>
           ) : (
@@ -992,7 +1011,7 @@ function KanbanTaskCard({
                 type="button"
                 title={`Move to ${column.title}`}
                 label={`Move ${task.title} to ${column.title}`}
-                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border-0 bg-transparent shadow-none text-text-secondary transition-colors hover:bg-quest-soft hover:text-quest disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-quest"
+                className="inline-flex size-10 min-h-10 min-w-10 items-center justify-center rounded-md border-0 bg-transparent shadow-none text-text-secondary transition-colors hover:bg-quest-soft hover:text-quest disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-quest"
                 disabled={!canMove}
                 onClick={() => onMove(column.status)}
               >

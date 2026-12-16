@@ -26,7 +26,9 @@ export function filterBoard(
   const rows = tasks.filter(
     (t) =>
       (!f.status || t.status === f.status) &&
-      (!f.assignee || (t.assignee?.id ?? "unassigned") === f.assignee) &&
+      (!f.assignee ||
+        (t.assignee?.id ?? "unassigned") === f.assignee ||
+        t.assignees?.some((a) => a.id === f.assignee)) &&
       (!f.creator || t.createdBy.id === f.creator) &&
       (!f.priority || t.priority === f.priority) &&
       (!f.completion || (f.completion === "completed") === (t.status === "DONE")) &&
@@ -61,4 +63,25 @@ export function filterBoard(
     }
     return delta || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
   });
+}
+
+/** Purpose: Keep recent completions on the board for seven full days. Inputs: Filtered rows and clock. Output: Disjoint board and history. Side effects: None. */
+export function splitCompletions(tasks: TaskDto[], now: number) {
+  const board: TaskDto[] = [],
+    history: TaskDto[] = [];
+  for (const task of tasks) {
+    if (task.archivedAt) continue;
+    if (
+      task.status === "DONE" &&
+      (!task.completedAt || Date.parse(task.completedAt) <= now - 7 * 86400000)
+    )
+      history.push(task);
+    else board.push(task);
+  }
+  history.sort(
+    (a, b) =>
+      Date.parse(b.completedAt ?? "1970-01-01") -
+        Date.parse(a.completedAt ?? "1970-01-01") || a.id.localeCompare(b.id),
+  );
+  return { board, history };
 }

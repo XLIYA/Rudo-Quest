@@ -1,8 +1,9 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { VoicePlayer } from "./voice-player";
 import { FileText, Link2, Paperclip, Plus, Trash2, X } from "lucide-react";
-import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useState, type ChangeEvent, type FormEvent } from "react";
 import {
   useCreateTaskLinkAttachment,
   useDeleteTaskAttachment,
@@ -110,22 +111,33 @@ export function TaskAttachments({
         ) : null}
       </header>
 
-      <AppDisclosure label="Voice attachments" className="neo-tile p-2">
+      <AppDisclosure
+        label={
+          <>
+            <span>Voice attachments</span>
+            <span className="text-xs text-brand">
+              {attachments.data?.filter((a) => a.mimeType?.startsWith("audio/")).length ||
+                "Record or upload"}
+            </span>
+          </>
+        }
+        className="neo-tile p-2"
+        triggerClassName="flex-wrap"
+      >
         {editable && (
           <div className="grid gap-2">
             <VoiceRecorder
               disabled={offline || upload.isPending}
               onUpload={(file) => upload.mutateAsync(file)}
             />
-            <AppInput
-              type="file"
+            <AppFileButton
               label="Choose audio file"
-              aria-label="Choose audio file"
-              className="min-w-0 max-w-full py-2 text-xs file:mr-2 file:cursor-pointer file:font-semibold file:text-brand"
               accept=".webm,.ogg,.opus,.m4a,.mp4,.wav"
               onChange={selectFile}
               disabled={offline || upload.isPending}
-            />
+            >
+              Upload audio file
+            </AppFileButton>
             {upload.isPending && <p role="status">Uploading audio…</p>}
           </div>
         )}
@@ -134,7 +146,7 @@ export function TaskAttachments({
           .map((a) => (
             <article
               key={a.id}
-              className="my-2 grid min-w-0 gap-2 rounded-md border border-border p-3"
+              className="neo-tile my-2 grid min-w-0 grid-cols-1 gap-2 p-3"
             >
               <strong className="break-all text-sm">{a.label}</strong>
               <p className="text-xs">
@@ -273,66 +285,5 @@ export function TaskAttachments({
         }}
       />
     </section>
-  );
-}
-
-function VoicePlayer({
-  label,
-  src,
-  refresh,
-}: {
-  label: string;
-  src: string;
-  refresh: () => void;
-}) {
-  const player = useRef<HTMLAudioElement>(null);
-  const [failed, setFailed] = useState(false);
-  const [duration, setDuration] = useState(0);
-  return (
-    <div className="grid gap-1">
-      <audio
-        ref={player}
-        controls
-        preload="metadata"
-        aria-label={label}
-        src={src}
-        className="w-full min-w-0"
-        onLoadedMetadata={(e) => {
-          setFailed(false);
-          if (Number.isFinite(e.currentTarget.duration))
-            setDuration(e.currentTarget.duration);
-        }}
-        onEnded={(e) => setDuration(e.currentTarget.currentTime)}
-        onError={() => setFailed(true)}
-      />
-      <div className="flex items-center gap-2">
-        <AppButton
-          size="sm"
-          variant="ghost"
-          onClick={() => {
-            const audio = player.current;
-            if (audio) {
-              audio.currentTime = 0;
-              void audio.play().catch(() => setFailed(true));
-            }
-          }}
-        >
-          Replay
-        </AppButton>
-        {duration > 0 && (
-          <span className="font-mono text-xs">
-            {Math.floor(duration / 60)}:
-            {Math.floor(duration % 60)
-              .toString()
-              .padStart(2, "0")}
-          </span>
-        )}
-        {failed && (
-          <AppButton size="sm" variant="secondary" onClick={refresh}>
-            Refresh audio
-          </AppButton>
-        )}
-      </div>
-    </div>
   );
 }

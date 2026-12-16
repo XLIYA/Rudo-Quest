@@ -321,6 +321,16 @@ async function main() {
       handle,
       timeZone,
     });
+    if (
+      [databaseUrl, supabaseUrl].every((value) =>
+        ["localhost", "127.0.0.1"].includes(new URL(value).hostname),
+      )
+    ) {
+      await pool.query(
+        "insert into public.application_admins(user_id) values($1) on conflict do nothing",
+        [user.id],
+      );
+    }
     const bucketStatus = await ensureProfileAssetsBucket(supabase);
 
     process.stdout.write(`Seeded admin auth user: ${email}\n`);

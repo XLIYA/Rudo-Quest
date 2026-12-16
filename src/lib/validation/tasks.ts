@@ -22,6 +22,11 @@ import {
 const taskFieldsSchema = z.object({
   projectId: uuidSchema.nullable().optional(),
   assigneeId: uuidSchema.nullable().optional(),
+  additionalAssigneeIds: z
+    .array(uuidSchema)
+    .max(99)
+    .refine((ids) => new Set(ids).size === ids.length)
+    .optional(),
   title: taskTitleSchema,
   description: taskDescriptionSchema,
   iconKey: projectIconKeySchema.nullable().optional(),
@@ -73,6 +78,11 @@ export const createSubtaskSchema = z.object({
   description: taskDescriptionSchema,
   iconKey: projectIconKeySchema.nullable().optional(),
   assigneeId: uuidSchema.nullable().optional(),
+  additionalAssigneeIds: z
+    .array(uuidSchema)
+    .max(99)
+    .refine((ids) => new Set(ids).size === ids.length)
+    .optional(),
   taskType: z.enum(subtaskTypes).default("TASK"),
   priority: z.enum(taskPriorities).default("NONE"),
   difficulty: z.number().int().min(1).max(5).default(1),

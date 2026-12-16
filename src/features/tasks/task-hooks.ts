@@ -54,6 +54,7 @@ export function useCreateTask(weekStart: string) {
       scheduledTimeZone: string;
       projectId?: string | null;
       assigneeId?: string | null;
+      additionalAssigneeIds?: string[];
       description?: string | null;
       iconKey?: ProjectIconKey | null;
       taskType?: TaskType;

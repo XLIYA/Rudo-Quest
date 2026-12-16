@@ -16,7 +16,7 @@ export type AppCheckboxProps = Checkbox.CheckboxProps & {
  */
 export function AppCheckbox({ label, className, ...props }: AppCheckboxProps) {
   return (
-    <label className="inline-flex min-h-11 min-w-0 cursor-pointer items-center gap-2 text-sm">
+    <label className="relative inline-flex min-h-11 min-w-0 cursor-pointer items-center gap-2 text-sm">
       <Checkbox.Root
         aria-label={label}
         className={cn(

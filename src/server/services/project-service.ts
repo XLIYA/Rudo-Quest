@@ -129,13 +129,13 @@ export async function updateProject(
 }
 
 /**
- * Purpose: Archive a project as owner only.
+ * Purpose: Archive a project as project manager or senior manager.
  * Inputs: Actor ID and project ID.
  * Output: Archived project row.
  * Side effects: Sets archived_at and writes activity.
  */
 export async function archiveProject(userId: string, projectId: string) {
-  await requireActiveProjectRole(projectId, userId, "OWNER");
+  await requireActiveProjectRole(projectId, userId, "SENIOR_MANAGER");
   return runDbTransaction(async (tx) => {
     const updated = await archiveProjectRow(projectId, tx);
     if (!updated) throw new AppError("NOT_FOUND", 404, "Project not found.");
@@ -183,12 +183,12 @@ export async function inviteProjectMember(
   payload: { invitedUserId: string; role: Exclude<ProjectRole, "OWNER"> },
 ) {
   await expirePendingInvitations();
-  const { ownerId } = await requireActiveProjectRole(projectId, userId, "ADMIN");
-  if (isProjectManager(payload.role) && userId !== ownerId) {
+  const { role } = await requireActiveProjectRole(projectId, userId, "ADMIN");
+  if (isProjectManager(payload.role) && role !== "OWNER") {
     throw new AppError(
       "FORBIDDEN",
       403,
-      "Only the owner can invite an administrator or senior manager.",
+      "Only the project manager can invite an administrator or senior manager.",
     );
   }
   const result = await runDbTransaction(async (tx) => {
@@ -279,12 +279,12 @@ export async function transferOwnership(
   projectId: string,
   targetUserId: string,
 ) {
-  await requireActiveProjectRole(projectId, userId, "OWNER");
+  const { ownerId } = await requireActiveProjectRole(projectId, userId, "OWNER");
   if (targetUserId === userId)
     throw new AppError("BAD_REQUEST", 400, "Choose another member.");
   const transferred = await transferProjectOwnership({
     projectId,
-    currentOwnerId: userId,
+    currentOwnerId: ownerId,
     targetUserId,
   });
   if (!transferred) throw new AppError("NOT_FOUND", 404, "Target member not found.");
@@ -312,7 +312,7 @@ export async function changeMemberRole(
     throw new AppError(
       "FORBIDDEN",
       403,
-      "Only the owner can change an administrator or senior manager role.",
+      "Only the project manager can change an administrator or senior manager role.",
     );
   }
   const updated = await updateMemberRole({
@@ -339,7 +339,7 @@ export async function removeProjectMember(
   const { role: actorRole } = await requireActiveProjectRole(projectId, userId, "ADMIN");
   const targetRole = await findProjectRole(projectId, targetUserId);
   if (targetRole && !canManageRole(actorRole, targetRole))
-    throw new AppError("FORBIDDEN", 403, "Only the owner can remove managers.");
+    throw new AppError("FORBIDDEN", 403, "Only the project manager can remove managers.");
   const removed = await removeMember({
     previousRole: targetRole,
     projectId,

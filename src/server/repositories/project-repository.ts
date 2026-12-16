@@ -1,3 +1,4 @@
+import { adminField, assignedTo } from "./assignment-fields";
 import { addDays } from "date-fns";
 import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import {
@@ -56,6 +57,7 @@ export async function findProjectAccess(projectId: string, userId: string) {
   const rows = await getDb()
     .select({
       role: projectMemberships.role,
+      isAppAdmin: adminField,
       archivedAt: projects.archivedAt,
       ownerId: projects.ownerId,
     })
@@ -71,7 +73,7 @@ export async function findProjectAccess(projectId: string, userId: string) {
   const row = rows[0];
   return row
     ? {
-        role: row.role as ProjectRole,
+        role: (row.isAppAdmin ? "OWNER" : row.role) as ProjectRole,
         archivedAt: row.archivedAt,
         ownerId: row.ownerId,
       }
@@ -296,6 +298,7 @@ export async function listProjectSummaries(input: {
     .select({
       projectId: projectMemberships.projectId,
       role: projectMemberships.role,
+      isAppAdmin: adminField,
       title: projects.title,
       description: projects.description,
       iconKey: projects.iconKey,
@@ -394,6 +397,7 @@ export async function listProjectSummaries(input: {
       colorKey: project.colorKey as ProjectColorKey,
       timeZone: project.timeZone,
       role: project.role as ProjectRole,
+      isAppAdmin: project.isAppAdmin,
       completedCount: Number(aggregate?.completedCount ?? 0),
       overdueCount: Number(aggregate?.overdueCount ?? 0),
       reviewCount: Number(aggregate?.reviewCount ?? 0),
@@ -465,6 +469,7 @@ export async function listProjectMembers(projectId: string) {
       displayName: profiles.displayName,
       avatarPath: profiles.avatarPath,
       role: projectMemberships.role,
+      isAppAdmin: adminField,
       joinedAt: projectMemberships.joinedAt,
     })
     .from(projectMemberships)
@@ -478,6 +483,7 @@ export async function listProjectMembers(projectId: string) {
     displayName: row.displayName,
     avatarUrl: profileAssetUrl(row.avatarPath, avatarUrls),
     role: row.role as ProjectRole,
+    isAppAdmin: row.isAppAdmin,
     joinedAt: row.joinedAt.toISOString(),
   }));
 }
@@ -731,7 +737,7 @@ export async function transferProjectOwnership(input: {
     if (!target.length) return null;
     await tx
       .update(projectMemberships)
-      .set({ role: "ADMIN" })
+      .set({ role: sql`case when ${adminField} then 'SENIOR_MANAGER' else 'ADMIN' end` })
       .where(
         and(
           eq(projectMemberships.projectId, input.projectId),
@@ -786,6 +792,7 @@ export async function updateMemberRole(input: {
         eq(projectMemberships.projectId, input.projectId),
         eq(projectMemberships.userId, input.userId),
         ne(projectMemberships.role, "OWNER"),
+        sql`not ${adminField}`,
         eq(projectMemberships.role, input.previousRole ?? ""),
       ),
     )
@@ -814,6 +821,7 @@ export async function removeMember(input: {
           eq(projectMemberships.projectId, input.projectId),
           eq(projectMemberships.userId, input.userId),
           ne(projectMemberships.role, "OWNER"),
+          sql`not ${adminField}`,
           eq(projectMemberships.role, input.previousRole ?? ""),
         ),
       )
@@ -823,13 +831,12 @@ export async function removeMember(input: {
     await tx
       .update(tasks)
       .set({
-        assigneeId: null,
+        assigneeId: sql`case when assignee_id=${input.userId} then additional_assignee_ids[1] else assignee_id end`,
+        additionalAssigneeIds: sql`case when assignee_id=${input.userId} then additional_assignee_ids[2:] else array_remove(additional_assignee_ids,${input.userId}::uuid) end`,
         version: sql`${tasks.version} + 1`,
         updatedAt: new Date(),
       })
-      .where(
-        and(eq(tasks.projectId, input.projectId), eq(tasks.assigneeId, input.userId)),
-      );
+      .where(and(eq(tasks.projectId, input.projectId), assignedTo(input.userId)));
     const [deleted] = await tx
       .delete(projectMemberships)
       .where(
@@ -870,4 +877,21 @@ export async function isProjectMember(
     )
     .limit(1);
   return rows.length > 0;
+}
+
+/** Purpose: Verify task collaborators in one query. Inputs: Project and distinct IDs. Output: Membership match. Side effects: Reads memberships. */
+export async function areProjectMembers(projectId: string, ids: string[]) {
+  return (
+    (
+      await getDb()
+        .select({ id: projectMemberships.userId })
+        .from(projectMemberships)
+        .where(
+          and(
+            eq(projectMemberships.projectId, projectId),
+            inArray(projectMemberships.userId, ids),
+          ),
+        )
+    ).length === ids.length
+  );
 }

@@ -36,10 +36,24 @@ export async function createTaskReward(
   userId: string,
   projectId: string,
   input: CreateTaskRewardInput,
+  singleTaskId?: string,
 ) {
   return runDbTransaction(async (tx) => {
     const access = await lockRewardAccess(userId, projectId, tx);
-    assertProjectRole(access?.role as ProjectRole | null, "ADMIN");
+    if (singleTaskId) {
+      assertProjectRole(access?.role as ProjectRole | null, "VIEWER");
+      if (
+        !input.perTask ||
+        input.tasks.length !== 1 ||
+        input.tasks[0]?.id !== singleTaskId
+      )
+        throw new AppError("BAD_REQUEST", 400, "Select this task only.");
+    } else if (!access?.isAppAdmin && access?.role !== "SENIOR_MANAGER")
+      throw new AppError(
+        "FORBIDDEN",
+        403,
+        "Only senior managers can add project rewards.",
+      );
     if (access?.archivedAt)
       throw new AppError("CONFLICT", 409, "Archived projects are read-only.");
     if (new Date(input.deadline).getTime() <= Date.now())
@@ -186,7 +200,10 @@ export async function changeProjectLedger(
 ) {
   return runDbTransaction(async (tx) => {
     const access = await lockRewardAccess(user, project, tx);
-    assertProjectRole(access?.role as ProjectRole | null, "ADMIN");
+    assertProjectRole(
+      access?.role as ProjectRole | null,
+      input.action === "allocate" ? "VIEWER" : "ADMIN",
+    );
     if (access?.archivedAt)
       throw new AppError("CONFLICT", 409, "Archived projects are read-only.");
     const ledger = await readLedger(project, tx);

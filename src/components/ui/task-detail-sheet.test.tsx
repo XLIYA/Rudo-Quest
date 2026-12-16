@@ -4,6 +4,8 @@ import type { TaskDto } from "@/types/domain";
 import { TaskDetailSheet } from "./task-detail-sheet";
 
 vi.mock("@tanstack/react-query", () => ({
+  useMutation: () => ({ isPending: false }),
+  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
   useQuery: vi.fn(({ queryKey }: { queryKey: readonly string[] }) =>
     queryKey[0] === "task"
       ? { data: undefined, isLoading: false, isError: false }
