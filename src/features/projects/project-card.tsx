@@ -4,6 +4,7 @@ import { ProjectHealthBadge, projectProgress } from "./project-progress";
 import { getProjectColor } from "@/lib/theme/project-colors";
 import { ProjectIconGlyph } from "./project-pickers";
 import { AppProgress } from "@/components/ui/app-progress";
+import { LinkPendingIndicator } from "@/components/shared/link-pending-indicator";
 import { BidiText } from "@/components/shared/bidi-text";
 import type { ProjectSummary } from "@/types/domain";
 /**
@@ -27,8 +28,8 @@ export function ProjectCard({
       href={`/projects/${project.id}` as Route}
       className={
         compact
-          ? "neo-tile grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 p-3 hover:border-brand"
-          : "app-card grid min-w-0 grid-cols-1 grid-rows-[auto_3.5rem_auto_auto_auto] gap-3 p-4 transition-colors hover:border-brand hover:bg-surface-elevated focus-visible:outline-2 focus-visible:outline-brand"
+          ? "neo-tile relative grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 p-3 hover:border-brand"
+          : "app-card relative grid min-w-0 grid-cols-1 grid-rows-[auto_3.5rem_auto_auto_auto] gap-3 p-4 transition-colors hover:border-brand hover:bg-surface-elevated focus-visible:outline-2 focus-visible:outline-brand"
       }
     >
       <div className={compact ? "row-span-2" : "flex items-center justify-between gap-3"}>
@@ -79,6 +80,7 @@ export function ProjectCard({
           compact ? "col-span-full bg-surface" : "mb-1 h-2.5 border border-border"
         }
       />
+      <LinkPendingIndicator />
     </Link>
   );
 }

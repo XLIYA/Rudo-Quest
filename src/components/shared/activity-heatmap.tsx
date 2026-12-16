@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import { format, parseISO, subDays } from "date-fns";
 import { AppTooltip } from "@/components/ui/app-tooltip";
 
@@ -15,12 +16,17 @@ export type ActivityHeatmapProps = {
  * Output: Keyboard-accessible 13-week grid with non-color tooltip labels.
  * Side effects: None.
  */
-export function ActivityHeatmap({ days, endDate, fitHeight }: ActivityHeatmapProps) {
+export const ActivityHeatmap = memo(function ActivityHeatmap({
+  days,
+  endDate,
+  fitHeight,
+}: ActivityHeatmapProps) {
   const counts = new Map(days.map((day) => [day.date, day.count]));
   const lastVisibleDate = endDate ? parseISO(endDate) : new Date();
   const visibleDays = Array.from({ length: 91 }, (_, index) => {
     const date = format(subDays(lastVisibleDate, 90 - index), "yyyy-MM-dd");
-    return { date, count: counts.get(date) ?? 0 };
+    const count = counts.get(date) ?? 0;
+    return { date, count, label: heatmapLabel(date, count) };
   });
 
   return (
@@ -30,11 +36,11 @@ export function ActivityHeatmap({ days, endDate, fitHeight }: ActivityHeatmapPro
       aria-label="Last 13 weeks task completion heatmap"
     >
       {visibleDays.map((day) => (
-        <AppTooltip key={day.date} label={heatmapLabel(day.date, day.count)}>
+        <AppTooltip key={day.date} label={day.label}>
           <span
             role="img"
             tabIndex={0}
-            aria-label={heatmapLabel(day.date, day.count)}
+            aria-label={day.label}
             className={`aspect-square min-h-2 w-full rounded-[3px] transition-transform hover:scale-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand sm:min-h-3 ${fitHeight ? "lg:aspect-auto lg:min-h-0" : ""}`}
             style={{ background: heatmapColor(day.count) }}
           />
@@ -42,7 +48,7 @@ export function ActivityHeatmap({ days, endDate, fitHeight }: ActivityHeatmapPro
       ))}
     </div>
   );
-}
+});
 
 /**
  * Purpose: Describe one heatmap day without relying on color.

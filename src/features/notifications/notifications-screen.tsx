@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { PageHeader } from "@/components/shared/page-header";
+import { LocalTimestamp } from "@/components/shared/local-timestamp";
 import { BidiText } from "@/components/shared/bidi-text";
 import { AppButton } from "@/components/ui/app-button";
 import { AppEmptyState } from "@/components/ui/app-empty-state";
@@ -162,9 +163,10 @@ export function NotificationsPanel({ compact = false }: { compact?: boolean }) {
                       >
                         <BidiText>{notification.title}</BidiText>
                       </h2>
-                      <span className="font-mono text-[11px] text-text-tertiary">
-                        {new Date(notification.createdAt).toLocaleString()}
-                      </span>
+                      <LocalTimestamp
+                        value={notification.createdAt}
+                        className="font-mono text-[11px] text-text-tertiary"
+                      />
                     </div>
                     {notification.body ? (
                       <p className="mt-1 text-sm leading-5 text-text-secondary">
@@ -273,7 +275,7 @@ function InvitationActions({
 
 export function NotificationsScreen() {
   return (
-    <main className="app-enter mx-auto grid max-w-5xl gap-5 p-5 md:p-8">
+    <main className="mx-auto grid max-w-5xl gap-5 p-5 md:p-8">
       <PageHeader
         title="Notifications"
         description="Review invitations, assignments, and reminders without the noise."

@@ -36,9 +36,8 @@ export type DashboardAggregate = {
   projects: Awaited<ReturnType<typeof listProjectSummaries>>;
 };
 
-async function calendarFor(userId: string) {
-  const profile = await findProfileById(userId);
-  const timeZone = profile?.timeZone ?? "UTC";
+async function calendarFor(userId: string, profileTimeZone?: string) {
+  const timeZone = profileTimeZone ?? (await findProfileById(userId))?.timeZone ?? "UTC";
   return { timeZone, today: getDateInTimeZone(new Date(), timeZone) };
 }
 
@@ -62,7 +61,7 @@ export async function getDashboardHeatmap(userId: string) {
 
 /**
  * Purpose: Build dashboard aggregates server-side.
- * Inputs: User ID and requested date range.
+ * Inputs: User ID, requested date range and optional server-verified profile timezone.
  * Output: Dashboard widgets without exposing unnecessary raw analytics inputs.
  * Side effects: Reads tasks and projects.
  */
@@ -70,8 +69,9 @@ export async function getDashboardAggregate(input: {
   userId: string;
   from: string;
   to: string;
+  profileTimeZone?: string;
 }): Promise<DashboardAggregate> {
-  const calendar = calendarFor(input.userId);
+  const calendar = calendarFor(input.userId, input.profileTimeZone);
   const [{ today }, tasks, overdue, heatmap, projectSummaries] = await Promise.all([
     calendar,
     listDashboardTasks({ userId: input.userId, from: input.from, to: input.to }),
@@ -84,7 +84,11 @@ export async function getDashboardAggregate(input: {
       }),
     ),
     calendar.then((value) => completionHeatmap(input.userId, value)),
-    listProjectSummaries({ userId: input.userId, archived: "active" }),
+    listProjectSummaries({
+      userId: input.userId,
+      archived: "active",
+      includeMemberPreview: false,
+    }),
   ]);
   const overdueIds = new Set(overdue.map((task) => task.id));
   const todayTasks = tasks.filter(

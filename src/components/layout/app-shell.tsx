@@ -25,9 +25,11 @@ import { QuestWordmark } from "@/components/shared/quest-wordmark";
 import Link from "next/link";
 import type { Route } from "next";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useHydrated } from "@/hooks/use-hydrated";
 import { useTheme } from "next-themes";
 import { OfflineStatusToast } from "@/components/shared/offline-status-toast";
+import { LinkPendingIndicator } from "@/components/shared/link-pending-indicator";
 import { BidiText } from "@/components/shared/bidi-text";
 import { AppToast } from "@/components/ui/app-toast";
 import { AppAvatar } from "@/components/ui/app-avatar";
@@ -71,36 +73,6 @@ type NavProfile = Pick<
 >;
 
 /**
- * Purpose: Provide React's hydration snapshot hook with a stable no-op subscription.
- * Inputs: Store-change callback supplied by React.
- * Output: No-op unsubscribe callback.
- * Side effects: None.
- */
-function subscribeToHydration(): () => void {
-  return () => undefined;
-}
-
-/**
- * Purpose: Report that browser hydration has completed.
- * Inputs: None.
- * Output: True for post-hydration browser renders.
- * Side effects: None.
- */
-function readHydratedClient(): boolean {
-  return true;
-}
-
-/**
- * Purpose: Keep protected query screens in their deterministic shell during SSR/hydration.
- * Inputs: None.
- * Output: False for the server snapshot and first hydration render.
- * Side effects: None.
- */
-function readHydratedServer(): boolean {
-  return false;
-}
-
-/**
  * Purpose: Render the protected application shell with topbar and assigned-task navigation.
  * Inputs: Protected route children and optional server-verified shell data.
  * Output: Responsive topbar, collapsible task sidebar, and route content.
@@ -120,11 +92,7 @@ export function AppShell({
   const router = useRouter();
   const queryClient = useQueryClient();
   const { theme, setTheme } = useTheme();
-  const hydrated = useSyncExternalStore(
-    subscribeToHydration,
-    readHydratedClient,
-    readHydratedServer,
-  );
+  const hydrated = useHydrated();
   const online = useOnline();
   const [collapsed, setCollapsed] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -565,6 +533,7 @@ export function AppShell({
               >
                 <item.icon className="size-4 shrink-0" aria-hidden="true" />
                 {sidebarExpanded ? item.label : null}
+                <LinkPendingIndicator />
               </Link>
             );
           })}
@@ -686,6 +655,7 @@ export function AppShell({
                   <span className="block max-w-full truncate text-center text-[10px] leading-3">
                     {item.mobileLabel}
                   </span>
+                  <LinkPendingIndicator />
                 </Link>
               );
             })}

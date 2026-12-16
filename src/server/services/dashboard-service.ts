@@ -11,7 +11,7 @@ import type { z } from "zod";
 
 /**
  * Purpose: Return dashboard aggregates for the authenticated user.
- * Inputs: User ID, validated date range and optional heatmap-only view.
+ * Inputs: User ID, validated date range, optional heatmap-only view and server-read profile timezone.
  * Output: Dashboard aggregate or its heatmap projection.
  * Side effects: Reads repositories.
  */
@@ -20,9 +20,10 @@ export async function getDashboard(
   from: string,
   to: string,
   view?: "heatmap",
+  profileTimeZone?: string,
 ): Promise<DashboardAggregate | Pick<DashboardAggregate, "heatmap">> {
   if (view === "heatmap") return getDashboardHeatmap(userId);
-  return getDashboardAggregate({ userId, from, to });
+  return getDashboardAggregate({ userId, from, to, profileTimeZone });
 }
 
 /** Purpose: Read workload and activity for projects managed by this viewer. Inputs: Viewer and validated filters. Output: Workload groups and an activity page. Side effects: Reads scoped aggregates, members and activity. */

@@ -282,11 +282,12 @@ export async function archiveProjectRow(projectId: string, db: DbExecutor = getD
 
 /**
  * Purpose: Read projects visible to a user with summary counts.
- * Inputs: User ID and optional filters.
- * Output: Project cards with member summaries and aggregate counts.
+ * Inputs: User ID, optional filters and whether to load the member preview.
+ * Output: Project cards with aggregate counts and an empty members array if previews are omitted.
  * Side effects: Reads project, membership, repository, and task tables.
  */
 export async function listProjectSummaries(input: {
+  includeMemberPreview?: boolean;
   userId: string;
   projectId?: string;
   q?: string;
@@ -328,17 +329,20 @@ export async function listProjectSummaries(input: {
   const ids = membershipRows.map((row) => row.projectId);
   if (ids.length === 0) return [];
   const [members, taskAggregates] = await Promise.all([
-    getDb()
-      .select({
-        projectId: projectMemberships.projectId,
-        userId: profiles.id,
-        handle: profiles.handle,
-        displayName: profiles.displayName,
-        avatarPath: profiles.avatarPath,
-      })
-      .from(projectMemberships)
-      .innerJoin(profiles, eq(projectMemberships.userId, profiles.id))
-      .where(inArray(projectMemberships.projectId, ids)),
+    // Dashboard cards never render a roster. Avoid fetching and signing avatars for every project.
+    input.includeMemberPreview === false
+      ? []
+      : getDb()
+          .select({
+            projectId: projectMemberships.projectId,
+            userId: profiles.id,
+            handle: profiles.handle,
+            displayName: profiles.displayName,
+            avatarPath: profiles.avatarPath,
+          })
+          .from(projectMemberships)
+          .innerJoin(profiles, eq(projectMemberships.userId, profiles.id))
+          .where(inArray(projectMemberships.projectId, ids)),
     getDb()
       .select({
         projectId: tasks.projectId,
@@ -375,7 +379,7 @@ export async function listProjectSummaries(input: {
       .groupBy(tasks.projectId),
   ]);
 
-  const byProject = new Map<string, typeof members>();
+  const byProject = new Map<string, (typeof members)[number][]>();
   for (const member of members) {
     const preview = byProject.get(member.projectId);
     if (!preview) byProject.set(member.projectId, [member]);

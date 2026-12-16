@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { AppButton } from "@/components/ui/app-button";
 import { AppEmptyState } from "@/components/ui/app-empty-state";
-import * as Sentry from "@sentry/nextjs";
+import { clientMonitoring } from "@/lib/client-monitoring";
 
 /**
  * Purpose: Keep route-level failures inside the styled application shell.
@@ -19,7 +19,7 @@ export default function AppError({
   retry: () => void;
 }) {
   useEffect(() => {
-    Sentry.captureException(error);
+    void clientMonitoring?.then((sdk) => sdk?.captureException(error));
   }, [error]);
 
   return (

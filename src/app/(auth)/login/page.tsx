@@ -1,7 +1,5 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { AuthForm } from "@/features/auth/auth-form";
-import { getOptionalCurrentUser } from "@/server/auth/current-user";
 
 type LoginPageProps = {
   searchParams: Promise<{ error?: string | string[] }>;
@@ -26,13 +24,11 @@ function getConfirmationError(error: string | string[] | undefined): string | nu
 
 /**
  * Purpose: Render email/password sign-in for unauthenticated users.
- * Inputs: Supabase SSR cookies.
- * Output: Login page or dashboard redirect.
- * Side effects: Redirects authenticated users.
+ * Inputs: Confirmation error query parameter.
+ * Output: Login page.
+ * Side effects: None. The request proxy handles authenticated redirects.
  */
 export default async function LoginPage({ searchParams }: LoginPageProps) {
-  const user = await getOptionalCurrentUser();
-  if (user) redirect("/dashboard");
   const confirmationError = getConfirmationError((await searchParams).error);
   return (
     <main className="flex min-h-screen items-center justify-center bg-background p-5 text-text-primary">

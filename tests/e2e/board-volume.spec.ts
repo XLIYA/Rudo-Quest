@@ -27,10 +27,11 @@ test("100 tasks stay consistent across board, history, reports and viewports", a
     data: { email, password },
   });
   expect(signin.status()).toBe(200);
+  const projectTitle = "Volume " + crypto.randomUUID();
   const project = await api.post("/api/projects", {
     headers,
     data: {
-      title: "Volume " + crypto.randomUUID(),
+      title: projectTitle,
       iconKey: "Rocket",
       colorKey: "orange",
       timeZone: "UTC",
@@ -119,7 +120,11 @@ test("100 tasks stay consistent across board, history, reports and viewports", a
     for (const width of [1920, 1280, 390, 360]) {
       await page.setViewportSize({ width, height: width > 500 ? 991 : 844 });
       const before = Date.now();
-      await page.goto("/projects/" + projectId);
+      const response = await page.goto("/projects/" + projectId);
+      expect(response?.ok()).toBe(true);
+      expect(
+        (await response!.text()).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ""),
+      ).toContain(projectTitle);
       const cards = page.locator("article[draggable]");
       await expect(cards).toHaveCount(74, { timeout: 25000 });
       const ready = Date.now() - before;

@@ -1,10 +1,13 @@
-import * as Sentry from "@sentry/nextjs";
+import { clientMonitoring } from "@/lib/client-monitoring";
 
-Sentry.init({
-  dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
-  tracesSampleRate: process.env.NODE_ENV === "development" ? 1 : 0.1,
-  replaysSessionSampleRate: 0,
-  replaysOnErrorSampleRate: 0,
-});
-
-export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
+/**
+ * Purpose: Forward route transitions when browser monitoring is configured.
+ * Inputs: Next.js router transition arguments.
+ * Output: None.
+ * Side effects: Reports the transition once the monitoring SDK is ready.
+ */
+export function onRouterTransitionStart(
+  ...args: Parameters<typeof import("@sentry/nextjs").captureRouterTransitionStart>
+) {
+  void clientMonitoring?.then((sdk) => sdk?.captureRouterTransitionStart(...args));
+}

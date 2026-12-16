@@ -187,7 +187,7 @@
   --motion-slow: 400ms;
   --font-bitcount: "Bitcount";
   --font-display: "Bitcount", "Vazirmatn", "JetBrains Mono", sans-serif;
-  --font-sans: "JetBrains Mono", "Vazirmatn", sans-serif;
+  --font-sans: "JetBrains Mono", "Vazirmatn", monospace;
   --font-mono: "JetBrains Mono", "Vazirmatn", monospace;
   color-scheme: light;
 }
@@ -389,7 +389,7 @@
   --color-project-sand: var(--project-sand-main);
   --color-project-slate: var(--project-slate-main);
   --color-project-gray: var(--project-gray-main);
-  --font-sans: "JetBrains Mono", "Vazirmatn", sans-serif;
+  --font-sans: "JetBrains Mono", "Vazirmatn", monospace;
   --font-mono: "JetBrains Mono", "Vazirmatn", monospace;
   --font-display: "Bitcount", "Vazirmatn", "JetBrains Mono", sans-serif;
 }
@@ -505,11 +505,6 @@ input[type="number"],
 .border-s.border-border,
 .border-s.border-border-strong {
   border-inline-start-width: 2px;
-}
-
-a {
-  color: inherit;
-  text-decoration: none;
 }
 
 @layer base {
@@ -659,19 +654,6 @@ select:focus-visible,
   to {
     opacity: 1;
     transform: translateY(0);
-  }
-}
-
-.app-enter-flat {
-  animation-name: app-fade;
-}
-
-@keyframes app-fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
   }
 }
 

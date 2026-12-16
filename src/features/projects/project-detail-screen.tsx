@@ -104,15 +104,16 @@ import { TaskClassification } from "@/components/ui/task-classification";
 
 /**
  * Purpose: Render project detail with tasks, members, GitHub status, and activity.
- * Inputs: Project route parameter.
+ * Inputs: Project route parameter and optional server-fetched summary.
  * Output: Project detail UI.
  * Side effects: Fetches project, tasks, and activity data.
  */
-export function ProjectDetailScreen() {
+export function ProjectDetailScreen({ initial }: { initial?: ProjectSummary } = {}) {
   const params = useParams<{ projectId: string }>();
   const projectId = params.projectId;
   const project = useQuery({
     queryKey: queryKeys.project(projectId),
+    initialData: initial?.id === projectId ? initial : undefined,
     queryFn: ({ signal }) => apiGet<ProjectSummary>(`/api/projects/${projectId}`, signal),
   });
   const profile = useQuery({
@@ -229,7 +230,7 @@ export function ProjectDetailScreen() {
     !project.data.archivedAt;
   const projectColor = getProjectColor(project.data.colorKey);
   return (
-    <main className="app-enter mx-auto grid min-w-0 grid-cols-1 w-full max-w-[100rem] gap-5 p-3 min-[365px]:p-5 md:p-8">
+    <main className="mx-auto grid min-w-0 grid-cols-1 w-full max-w-[100rem] gap-5 p-3 min-[365px]:p-5 md:p-8">
       <div className="grid grid-cols-[auto_minmax(0,1fr)] sm:grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 sm:gap-4">
         <span
           className="flex size-10 shrink-0 items-center justify-center rounded-lg sm:size-12"

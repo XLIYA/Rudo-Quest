@@ -20,6 +20,6 @@ async function loadDashboard() {
   const { timeZone } = await shellProfile(user.id);
   const from = getMondayWeekStart(parseISO(getDateInTimeZone(new Date(), timeZone)));
   const to = format(addDays(parseISO(from), 6), "yyyy-MM-dd");
-  const data = await getDashboard(user.id, from, to);
+  const data = await getDashboard(user.id, from, to, undefined, timeZone);
   if ("today" in data) return { from, data };
 }

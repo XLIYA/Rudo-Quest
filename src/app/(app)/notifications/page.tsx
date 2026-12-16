@@ -1,9 +1,9 @@
 import { NotificationsScreen } from "@/features/notifications/notifications-screen";
 
 /**
- * Purpose: Redirect legacy notification route into profile.
+ * Purpose: Render the notification center with the first page supplied by the app shell.
  * Inputs: None.
- * Output: Redirect response.
+ * Output: Notification list and actions.
  * Side effects: None.
  */
 export default function NotificationsPage() {

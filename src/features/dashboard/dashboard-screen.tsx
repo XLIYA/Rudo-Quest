@@ -156,7 +156,7 @@ export function DashboardScreen({
   ) : undefined;
   if (management && canReport)
     return (
-      <main className="app-enter mx-auto grid min-h-0 min-w-0 max-w-[94rem] grid-cols-1 content-start gap-5 p-4 md:p-8 lg:h-full lg:grid-rows-[auto_minmax(0,1fr)] lg:overflow-hidden lg:py-5 xl:py-8">
+      <main className="mx-auto grid min-h-0 min-w-0 max-w-[94rem] grid-cols-1 content-start gap-5 p-4 md:p-8 lg:h-full lg:grid-rows-[auto_minmax(0,1fr)] lg:overflow-hidden lg:py-5 xl:py-8">
         <PageHeader
           title="Dashboard"
           action={switcher}
@@ -201,7 +201,7 @@ export function DashboardScreen({
   const chartMax = Math.max(1, ...query.data.weeklyProgress.days.map((day) => day.total));
 
   return (
-    <main className="app-enter app-enter-flat mx-auto grid min-w-0 grid-cols-1 max-w-[94rem] gap-4 px-4 py-5 sm:gap-5 sm:px-5 md:gap-6 md:p-8 lg:h-full lg:min-h-0 lg:grid-rows-[auto_minmax(0,1fr)] lg:overflow-y-auto lg:gap-4 lg:py-4 lg:[@media(min-height:900px)]:gap-6 lg:[@media(min-height:900px)]:py-8">
+    <main className="mx-auto grid min-w-0 grid-cols-1 max-w-[94rem] gap-4 px-4 py-5 sm:gap-5 sm:px-5 md:gap-6 md:p-8 lg:h-full lg:min-h-0 lg:grid-rows-[auto_minmax(0,1fr)] lg:overflow-y-auto lg:gap-4 lg:py-4 lg:[@media(min-height:900px)]:gap-6 lg:[@media(min-height:900px)]:py-8">
       <PageHeader
         title="Dashboard"
         action={switcher}

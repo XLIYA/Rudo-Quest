@@ -1,5 +1,6 @@
 "use client";
 
+import { useLocalTimestamp } from "@/components/shared/local-timestamp";
 import { ClockAlert } from "lucide-react";
 import { AppIconButton } from "./app-icon-button";
 import { AppTooltip } from "./app-tooltip";
@@ -13,12 +14,7 @@ export function OverdueIndicator({
   deadline: string;
   className?: string;
 }) {
-  const label =
-    "Overdue · " +
-    new Date(deadline).toLocaleString(undefined, {
-      dateStyle: "medium",
-      timeStyle: "short",
-    });
+  const label = "Overdue · " + useLocalTimestamp(deadline);
   return (
     <AppTooltip label={label} tapToOpen>
       <AppIconButton

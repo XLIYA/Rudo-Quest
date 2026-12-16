@@ -1,6 +1,6 @@
 "use client";
 
-import * as Sentry from "@sentry/nextjs";
+import { clientMonitoring } from "@/lib/client-monitoring";
 import { useEffect } from "react";
 import { AppButton } from "@/components/ui/app-button";
 import { AppStateLogo } from "@/components/ui/app-empty-state";
@@ -19,7 +19,7 @@ export default function GlobalError({
   reset: () => void;
 }) {
   useEffect(() => {
-    Sentry.captureException(error);
+    void clientMonitoring?.then((sdk) => sdk?.captureException(error));
   }, [error]);
   return (
     <html lang="en">

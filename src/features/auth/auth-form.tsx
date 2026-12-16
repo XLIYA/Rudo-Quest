@@ -14,6 +14,9 @@ import { AppIconButton } from "@/components/ui/app-icon-button";
 import { AppInput } from "@/components/ui/app-input";
 import { EmailRecoveryActions } from "./email-recovery";
 
+// Our browser CSP disallows eval. Skip Zod's dynamic-code probe before building schemas.
+if (typeof window !== "undefined") z.config({ jitless: true });
+
 const loginSchema = z.object({
   email: z.email(),
   password: z.string().min(1),

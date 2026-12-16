@@ -5,6 +5,7 @@ import { Bell, Check, CheckCheck, GitPullRequest, UserPlus } from "lucide-react"
 import type { Route } from "next";
 import Link from "next/link";
 import type { MouseEvent } from "react";
+import { LocalTimestamp } from "@/components/shared/local-timestamp";
 import { BidiText } from "@/components/shared/bidi-text";
 import { AppStateLogo } from "@/components/ui/app-empty-state";
 import { AppIconButton } from "@/components/ui/app-icon-button";
@@ -145,12 +146,10 @@ export function NotificationPreview({
                     </BidiText>
                   ) : null}
                   <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <time
-                      dateTime={notification.createdAt}
+                    <LocalTimestamp
+                      value={notification.createdAt}
                       className="font-mono text-[10px] text-text-tertiary"
-                    >
-                      {new Date(notification.createdAt).toLocaleString()}
-                    </time>
+                    />
                     {notification.href ? (
                       <Link
                         href={notification.href as Route}
