@@ -1,17 +1,17 @@
-# Decisions
+# Design decisions
 
-Rudo Quest is intentionally smaller than Jira, ClickUp, Notion, or GitHub. The product centers on capture, weekly planning, single assignee ownership, project membership, notifications, and one GitHub repository connection.
+## Plan once, share the work
 
-Tasks use exactly `TODO`, `IN_PROGRESS`, and `DONE`. Completing stores `completed_at`; reopening restores the previous non-done status. Archive is soft deletion through `archived_at`.
+The weekly planner combines personal tasks with project assignments. Multiple people can work on one task and see the same history. A project can connect to one GitHub repository.
 
-Project colors use fixed keys instead of arbitrary hex values. The Rudo mark is an original compact explorer/check motif designed for 24px recognition and PWA icons.
+## Keep review separate from completion
 
-Client state is TanStack Query only. No global task/project/profile store is used.
+A project task can pass review while it still needs final sign-off. The **Complete** column keeps that work visible. Only **Done** records the completion timestamp. Reopening restores the previous status. Personal tasks can be completed directly. Archiving preserves a task and records `archived_at`.
 
-Route Handlers are used for browser mutations so validation, authorization, and standard API envelopes stay at one server boundary. The browser uses the native Fetch API through one typed wrapper; server-side code calls services and repositories directly.
+## Keep one write path
 
-The 91-day heatmap layout is intentionally preserved because it gives the
-compact activity signal the product needs. Noto Serif is loaded from local
-Next.js font assets for all body, control, label, and data text to avoid layout
-shift and third-party font requests. Bitcount Ink remains limited to the Rudo
-Quest name, primary page titles, and prominent weekday headings.
+Client components use TanStack Query and a typed Fetch wrapper. Next.js Route Handlers validate browser requests and return standard API envelopes. Services check permissions and run business rules. Repositories handle database access. See the [architecture guide](ARCHITECTURE.md).
+
+## Design for mixed languages
+
+Fixed project colors and shared controls keep the board, lists, and dashboard consistent. JetBrains Mono and Vazirmatn cover Latin and Persian text. Local fonts, automatic input direction, and isolated labels keep names, numbers, and dates legible together. Pixel lettering is reserved for selected headings.
