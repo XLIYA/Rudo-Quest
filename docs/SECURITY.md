@@ -18,6 +18,8 @@ Database defense in depth includes RLS on every public application table, revoke
 
 ## Project permissions
 
+Creating a project enrolls only its owner. Other users must accept an invitation to join. An application grant alone never creates membership or opens a project. Removing a member revokes their project access without changing their account.
+
 These are project roles for an active project. The project manager holds the single `OWNER` membership. Role checks run on the server.
 
 | Role            | Scope                                                                                                                       |

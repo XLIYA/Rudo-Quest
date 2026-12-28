@@ -652,19 +652,19 @@ export async function transitionInvitation(input: {
       .returning();
     if (!invitation) return null;
     if (input.status === "ACCEPTED") {
-      await tx
+      const [joined] = await tx
         .insert(projectMemberships)
         .values({
           projectId: invitation.projectId,
           userId: invitation.invitedUserId,
           role: invitation.role,
         })
-        .onConflictDoUpdate({
-          // A project-creation invite can coexist with an automatic membership.
+        .onConflictDoNothing({
           target: [projectMemberships.projectId, projectMemberships.userId],
-          set: { role: invitation.role },
-          setWhere: and(adminField, eq(projectMemberships.role, "MEMBER")),
-        });
+        })
+        .returning({ id: projectMemberships.id });
+      if (!joined)
+        throw new AppError("CONFLICT", 409, "You are already a project member.");
       await tx.insert(activityEvents).values({
         actorId: input.actorId,
         projectId: input.projectId,
@@ -841,7 +841,6 @@ export async function removeMember(input: {
           eq(projectMemberships.projectId, input.projectId),
           eq(projectMemberships.userId, input.userId),
           ne(projectMemberships.role, "OWNER"),
-          sql`not ${adminField}`,
           eq(projectMemberships.role, input.previousRole ?? ""),
         ),
       )

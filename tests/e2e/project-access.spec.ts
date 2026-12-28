@@ -60,6 +60,20 @@ test("enforces project access, shared assignments, reversals and permanent delet
     const owner = (
       await pool.query("select owner_id from projects where id=$1", [project])
     ).rows[0].owner_id;
+    // Granting application privileges must not enroll a new user in existing projects.
+    const connection = await pool.connect();
+    try {
+      await connection.query("begin");
+      await connection.query("insert into application_admins(user_id) values($1)", [id]);
+      const memberships = await connection.query(
+        "select id from project_memberships where user_id=$1",
+        [id],
+      );
+      expect(memberships.rowCount).toBe(0);
+    } finally {
+      await connection.query("rollback");
+      connection.release();
+    }
     await pool.query(
       "insert into project_memberships(project_id,user_id,role) values($1,$2,'MEMBER')",
       [project, id],
@@ -209,8 +223,7 @@ test("enforces project access, shared assignments, reversals and permanent delet
     expect(
       (await pool.query("select id from projects where id=$1", [project])).rowCount,
     ).toBe(0);
-    // Reverse the actors. The ordinary account owns this project and manages
-    // the local role of the seeded application administrator.
+    // The global grant alone must never expose another user's project.
     const other = await ctx.request.post("/api/projects", {
       headers,
       data: {
@@ -225,6 +238,66 @@ test("enforces project access, shared assignments, reversals and permanent delet
     const projectUrl = "/api/projects/" + otherProject;
     const membersUrl = projectUrl + "/members";
     const memberUrl = membersUrl + "/" + owner;
+    const privateTask = await ctx.request.post("/api/tasks", {
+      headers,
+      data: {
+        projectId: otherProject,
+        title: "Owner only " + temp,
+        scheduledDate: "2026-12-16",
+        scheduledTimeZone: "UTC",
+      },
+    });
+    expect(privateTask.status()).toBe(201);
+    const privateTaskUrl = "/api/tasks/" + (await privateTask.json()).data.id;
+    const assertPrivate = async () => {
+      const members = await ctx.request.get(membersUrl);
+      expect(members.status()).toBe(200);
+      expect((await members.json()).data).toEqual([
+        expect.objectContaining({ id, role: "OWNER" }),
+      ]);
+      const projects = await page.request.get("/api/projects?archived=all");
+      expect(projects.status()).toBe(200);
+      expect((await projects.json()).data).not.toContainEqual(
+        expect.objectContaining({ id: otherProject }),
+      );
+      expect((await page.request.get(projectUrl)).status()).toBe(404);
+      expect((await page.request.get(privateTaskUrl)).status()).toBe(404);
+      expect((await page.request.get(membersUrl)).status()).toBe(403);
+      const create = await page.request.post("/api/tasks", {
+        headers,
+        data: {
+          projectId: otherProject,
+          title: "Blocked outside project",
+          scheduledDate: "2026-12-16",
+          scheduledTimeZone: "UTC",
+        },
+      });
+      expect(create.status()).toBe(403);
+      expect(
+        (await page.request.delete(projectUrl + "?permanent=true", { headers })).status(),
+      ).toBe(403);
+      const report = await page.request.get(
+        "/api/dashboard/executive?projectId=" + otherProject,
+      );
+      expect(report.status()).toBe(200);
+      expect((await report.json()).data).toMatchObject({
+        workload: [],
+        members: [],
+        activity: { items: [] },
+      });
+    };
+    await assertPrivate();
+    const invite = await ctx.request.post(projectUrl + "/invitations", {
+      headers,
+      data: { invitedUserId: owner, role: "MEMBER" },
+    });
+    expect(invite.status()).toBe(201);
+    await assertPrivate();
+    const accept = await page.request.post(
+      projectUrl + "/invitations/" + (await invite.json()).data.id + "/accept",
+      { headers },
+    );
+    expect(accept.status()).toBe(200);
     const visibleRole = async (expected: string) => {
       const people = await ctx.request.get(membersUrl);
       expect(people.status()).toBe(200);
@@ -293,8 +366,14 @@ test("enforces project access, shared assignments, reversals and permanent delet
     }
     await page.goto("/projects");
     await managerPage.close();
+    expect((await ctx.request.delete(memberUrl, { headers })).status()).toBe(200);
+    await assertPrivate();
     expect(
-      (await page.request.delete(projectUrl + "?permanent=true", { headers })).status(),
+      (await pool.query("select 1 from application_admins where user_id=$1", [owner]))
+        .rowCount,
+    ).toBe(1);
+    expect(
+      (await ctx.request.delete(projectUrl + "?permanent=true", { headers })).status(),
     ).toBe(200);
   } finally {
     if (otherProject)

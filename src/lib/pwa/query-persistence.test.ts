@@ -65,10 +65,31 @@ describe("user-scoped query persistence", () => {
     expect(client.getQueryData(["project-members", "p"])).toBeUndefined();
   });
 
+  it("discards projects and tasks from automatic memberships before hydration", async () => {
+    const { restoreUserQueryCache } = await import("./query-persistence");
+    const key = "rudo-query-cache-v4:user-one";
+    storage.set(key, {
+      version: 5,
+      userId: "user-one",
+      savedAt: Date.now(),
+      state: {
+        queries: [
+          { queryKey: ["projects"], state: { data: [{ id: "p" }] } },
+          { queryKey: ["task", "t"], state: { data: { projectId: "p" } } },
+        ],
+        mutations: [],
+      },
+    });
+    const client = new QueryClient();
+    await expect(restoreUserQueryCache(client, "user-one")).resolves.toBeNull();
+    expect(storage.has(key)).toBe(false);
+    expect(client.getQueryCache().getAll()).toHaveLength(0);
+  });
+
   it("rejects expired cache entries", async () => {
     const { restoreUserQueryCache } = await import("./query-persistence");
     storage.set("rudo-query-cache-v4:user-one", {
-      version: 5,
+      version: 6,
       userId: "user-one",
       savedAt: Date.now() - 8 * 24 * 60 * 60 * 1000,
       state: { queries: [], mutations: [] },

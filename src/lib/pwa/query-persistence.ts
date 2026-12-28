@@ -8,8 +8,8 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 
-// Reuse the storage key so the legacy member lists are deleted during restore.
-const cacheVersion = 5;
+// Purge project data cached before automatic administrator memberships were removed.
+const cacheVersion = 6;
 const cacheTtlMs = 7 * 24 * 60 * 60 * 1000;
 const activeUserKey = "rudo-active-user-v1";
 const cachePrefix = "rudo-query-cache-v4";
